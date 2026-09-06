@@ -1,0 +1,353 @@
+{
+  "id": "ytb-shorts-telegram-instant",
+  "name": "YouTube Shorts - Đăng Tức Thì Qua Telegram (Link / Video)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "telegram-trigger",
+      "name": "Nhận Tin Nhắn Telegram",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-credential",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $json.message || {};\nconst text = msg.text || msg.caption || '';\nconst chatId = msg.chat ? msg.chat.id : null;\n\n// Kiểm tra nếu là link TikTok\nconst tiktokRegex = /https?:\\/\\/(?:www\\.|vt\\.|vm\\.)?tiktok\\.com\\/[^\\s]+/i;\nconst tiktokMatch = text.match(tiktokRegex);\n\n// Kiểm tra nếu có video đính kèm\nconst hasVideo = !!msg.video;\nconst fileId = hasVideo ? msg.video.file_id : null;\n\nif (!tiktokMatch && !hasVideo) {\n  return {\n    json: {\n      valid: false,\n      chat_id: chatId,\n      reply_msg: '⚠️ Vui lòng gửi một link video TikTok hoặc đính kèm một file video MP4 để đăng lên Shorts!'\n    }\n  };\n}\n\nreturn {\n  json: {\n    valid: true,\n    chat_id: chatId,\n    is_tiktok: !!tiktokMatch,\n    tiktok_url: tiktokMatch ? tiktokMatch[0] : null,\n    has_video: hasVideo,\n    file_id: fileId,\n    caption: text.replace(tiktokRegex, '').trim()\n  }\n};"
+      },
+      "id": "parse-telegram-input",
+      "name": "Phân Tích Tin Nhắn Telegram",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.valid }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "check-valid-input",
+      "name": "Kiểm Tra Hợp Lệ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply_msg }}",
+        "additionalFields": {}
+      },
+      "id": "send-invalid-reply",
+      "name": "Nhắc Nhở Định Dạng",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        920,
+        460
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-credential",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://www.tikwm.com/api/?url={{ encodeURIComponent($json.tiktok_url) }}",
+        "options": {}
+      },
+      "id": "fetch-tikwm-instant",
+      "name": "Lấy MP4 Không Logo (TikWM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tikwm = $json;\nconst prev = $('Phân Tích Tin Nhắn Telegram').item.json;\n\nif (tikwm.code !== 0 || !tikwm.data || !tikwm.data.play) {\n  throw new Error(`Không thể lấy video TikTok: ${tikwm.msg || 'Link không hợp lệ'}`);\n}\n\nreturn {\n  json: {\n    ...prev,\n    video_id: String(tikwm.data.id || Date.now()),\n    play_url: tikwm.data.play,\n    duration: tikwm.data.duration,\n    origin_title: prev.caption || tikwm.data.title || 'Video Shorts',\n    author_name: tikwm.data.author ? tikwm.data.author.nickname : ''\n  }\n};"
+      },
+      "id": "extract-tikwm-instant",
+      "name": "Trích Xuất Thông Tin Video",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.play_url }}",
+        "responseFormat": "file",
+        "options": {}
+      },
+      "id": "download-instant-mp4",
+      "name": "Tải Binary Video MP4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "={{ $env.GEMINI_API_KEY || 'YOUR_GEMINI_API_KEY' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"Bạn là chuyên gia YouTube Shorts viral. Hãy viết tiêu đề và mô tả tiếng Việt cho video sau:\\n\\nThông tin video: {{ $('Trích Xuất Thông Tin Video').item.json.origin_title }}\\nThời lượng: {{ $('Trích Xuất Thông Tin Video').item.json.duration }}s\\n\\nYêu cầu:\\n1. title: Giật tít, tò mò, < 80 ký tự, kết thúc bằng #Shorts\\n2. description: Mô tả hấp dẫn 2-3 câu + Kêu gọi Subscribe + 5 hashtags (#Shorts...)\\n3. tags: Mảng 6-8 từ khóa liên quan\\n\\nTrả về JSON: {\\\"title\\\": \\\"...\\\", \\\"description\\\": \\\"...\\\", \\\"tags\\\": [\\\"...\\\"]}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "gemini-instant-ai",
+      "name": "Gemini AI: Sinh Tiêu Đề/Mô Tả",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1580,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const geminiRes = $json;\nconst meta = $('Trích Xuất Thông Tin Video').item.json;\nlet title = '';\nlet description = '';\nlet tags = ['shorts', 'xuhuong', 'trend'];\n\ntry {\n  if (geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n    const text = geminiRes.candidates[0].content.parts[0].text;\n    const parsed = JSON.parse(text);\n    if (parsed.title) title = parsed.title.trim();\n    if (parsed.description) description = parsed.description.trim();\n    if (parsed.tags && Array.isArray(parsed.tags)) tags = parsed.tags;\n  }\n} catch (e) {}\n\nif (!title) {\n  let cleanTitle = (meta.origin_title || 'Video Shorts cực hay').split('#')[0].trim();\n  if (cleanTitle.length > 80) cleanTitle = cleanTitle.substring(0, 77) + '...';\n  title = `${cleanTitle} #Shorts`;\n}\n\nif (!title.includes('#Shorts') && !title.includes('#shorts')) {\n  title = `${title} #Shorts`;\n}\n\nif (!description) {\n  description = `${meta.origin_title || title}\\n\\n👉 Đăng ký kênh để xem thêm nhiều video hấp dẫn nhé!\\n\\n#Shorts #xuhuong #trend #viral`;\n}\n\nreturn {\n  json: {\n    ...meta,\n    ai_title: title,\n    ai_description: description,\n    ai_tags: tags.join(',')\n  }\n};"
+      },
+      "id": "prepare-upload-meta",
+      "name": "Chuẩn Hóa Tiêu Đề",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "title": "={{ $json.ai_title }}",
+        "binaryPropertyName": "data",
+        "options": {
+          "categoryId": "22",
+          "description": "={{ $json.ai_description }}",
+          "privacyStatus": "public",
+          "tags": "={{ $json.ai_tags }}"
+        }
+      },
+      "id": "upload-public-shorts",
+      "name": "Đăng Công Khai Lên Shorts (Public)",
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        2020,
+        220
+      ],
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "youtube-credential",
+          "name": "YouTube account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\nconst meta = $('Chuẩn Hóa Tiêu Đề').item.json;\nconst yt = $json;\n\nconst record = {\n  video_id: meta.video_id,\n  original_url: meta.tiktok_url || '',\n  title: meta.ai_title,\n  youtube_url: 'https://youtube.com/shorts/' + yt.id,\n  youtube_id: yt.id,\n  scheduled_publish_at: new Date().toISOString(),\n  trigger_type: 'Telegram Instant'\n};\n\nhelper.appendPosted(record);\n\nreturn {\n  json: {\n    ...yt,\n    posted_record: record\n  }\n};"
+      },
+      "id": "record-to-posted-excel",
+      "name": "Ghi Nhật Ký posted_videos.xlsx",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Chuẩn Hóa Tiêu Đề').item.json.chat_id }}",
+        "text": "=🎉 ĐÃ ĐĂNG YOUTUBE SHORTS THÀNH CÔNG!\n\n📌 Tiêu đề: {{ $('Chuẩn Hóa Tiêu Đề').item.json.ai_title }}\n🔗 Xem ngay tại: https://youtube.com/shorts/{{ $('Đăng Công Khai Lên Shorts (Public)').item.json.id }}\n\n✅ Đã lưu vào nhật ký posted_videos.xlsx!",
+        "additionalFields": {}
+      },
+      "id": "reply-telegram-success",
+      "name": "Gửi Link Cho Admin Trên Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2460,
+        220
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-credential",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Nhận Tin Nhắn Telegram": {
+      "main": [
+        [
+          {
+            "node": "Phân Tích Tin Nhắn Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Phân Tích Tin Nhắn Telegram": {
+      "main": [
+        [
+          {
+            "node": "Kiểm Tra Hợp Lệ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kiểm Tra Hợp Lệ?": {
+      "main": [
+        [
+          {
+            "node": "Lấy MP4 Không Logo (TikWM)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nhắc Nhở Định Dạng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy MP4 Không Logo (TikWM)": {
+      "main": [
+        [
+          {
+            "node": "Trích Xuất Thông Tin Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trích Xuất Thông Tin Video": {
+      "main": [
+        [
+          {
+            "node": "Tải Binary Video MP4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tải Binary Video MP4": {
+      "main": [
+        [
+          {
+            "node": "Gemini AI: Sinh Tiêu Đề/Mô Tả",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini AI: Sinh Tiêu Đề/Mô Tả": {
+      "main": [
+        [
+          {
+            "node": "Chuẩn Hóa Tiêu Đề",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuẩn Hóa Tiêu Đề": {
+      "main": [
+        [
+          {
+            "node": "Đăng Công Khai Lên Shorts (Public)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đăng Công Khai Lên Shorts (Public)": {
+      "main": [
+        [
+          {
+            "node": "Ghi Nhật Ký posted_videos.xlsx",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi Nhật Ký posted_videos.xlsx": {
+      "main": [
+        [
+          {
+            "node": "Gửi Link Cho Admin Trên Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

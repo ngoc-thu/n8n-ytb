@@ -1,0 +1,268 @@
+{
+  "id": "ytb-shorts-schedule-7am",
+  "name": "YouTube Shorts - Lên lịch 7h Sáng (6 Video / 2 Ngày: 8h-12h-20h)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger-7am",
+      "name": "7:00 AM Hàng Ngày",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Bấm Chạy Thử Ngay (Manual Test)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nlet isManual = false;\ntry {\n  isManual = $('Bấm Chạy Thử Ngay (Manual Test)').isExecuted;\n} catch (e) {}\n\nconst batchCount = isManual ? 3 : 6;\nconst output = await helper.getNextBatchWithVideos(batchCount);\n\nif (!output.items || output.items.length === 0) {\n  throw new Error('Đã hết video chưa đăng trong file videos.xlsx!');\n}\n\nreturn output.items.map(item => ({\n  json: {\n    ...item,\n    total_posted_so_far: output.total_posted_so_far\n  }\n}));"
+      },
+      "id": "get-batch-videos",
+      "name": "Lấy 3 Video & MP4 Không Logo (TikWM)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "={{ $env.GEMINI_API_KEY || 'YOUR_GEMINI_API_KEY' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"Bạn là chuyên gia sáng tạo nội dung YouTube Shorts viral. Hãy viết tiêu đề và mô tả tiếng Việt cực kỳ cuốn hút cho video ngắn sau:\\n\\nThông tin video:\\n- Tiêu đề/Caption gốc: {{ $json.origin_title }}\\n- Kênh: {{ $json.author_name }}\\n- Thời lượng: {{ $json.duration }} giây\\n\\nYêu cầu bắt buộc:\\n1. 'title': Tiêu đề giật tít, tò mò, kích thích bấm xem, dưới 80 ký tự, luôn kết thúc bằng #Shorts.\\n2. 'description': Mô tả hấp dẫn 2-3 câu bằng tiếng Việt + Kêu gọi bấm Đăng ký kênh (Subscribe) + 5 hashtag hot (#Shorts #xuhuong #fyp...)\\n3. 'tags': Mảng 6-8 từ khóa ngắn liên quan.\\n\\nTrả về ĐÚNG JSON thuần dạng: {\\\"title\\\": \\\"...\\\", \\\"description\\\": \\\"...\\\", \\\"tags\\\": [\\\"...\\\"]}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "gemini-ai-generator",
+      "name": "Gemini AI: Phân Tích & Sinh Tiêu Đề/Mô Tả",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst tikwmItems = $('Lấy 3 Video & MP4 Không Logo (TikWM)').all();\n\nreturn items.map((item, idx) => {\n  const geminiRes = item.json;\n  const meta = tikwmItems[idx]?.json || {};\n  let title = '';\n  let description = '';\n  let tags = ['shorts', 'xuhuong', 'trend'];\n\n  try {\n    if (geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n      const text = geminiRes.candidates[0].content.parts[0].text;\n      const parsed = JSON.parse(text);\n      if (parsed.title) title = parsed.title.trim();\n      if (parsed.description) description = parsed.description.trim();\n      if (parsed.tags && Array.isArray(parsed.tags)) tags = parsed.tags;\n    }\n  } catch (e) {}\n\n  if (!title) {\n    let cleanTitle = (meta.origin_title || meta.raw_title || 'Video Shorts cực hay').split('#')[0].trim();\n    if (cleanTitle.length > 80) cleanTitle = cleanTitle.substring(0, 77) + '...';\n    title = `${cleanTitle} #Shorts`;\n  }\n\n  if (!title.includes('#Shorts') && !title.includes('#shorts')) {\n    title = `${title} #Shorts`;\n  }\n\n  if (!description) {\n    description = `${meta.origin_title || meta.raw_title || title}\\n\\n👉 Đăng ký kênh để xem thêm nhiều video hấp dẫn mỗi ngày nhé!\\n\\n#Shorts #xuhuong #trend #viral`;\n  }\n\n  return {\n    json: {\n      ...meta,\n      ai_title: title,\n      ai_description: description,\n      ai_tags: tags.join(',')\n    }\n  };\n});"
+      },
+      "id": "parse-ai-output-fallback",
+      "name": "Chuẩn Hóa Tiêu Đề & SEO",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.play_url }}",
+        "responseFormat": "file",
+        "outputPropertyName": "data",
+        "options": {}
+      },
+      "id": "download-mp4-binary",
+      "name": "Tải Binary Video MP4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "video",
+        "operation": "upload",
+        "title": "={{ $('Chuẩn Hóa Tiêu Đề & SEO').item.json.ai_title }}",
+        "binaryProperty": "data",
+        "categoryId": "22",
+        "options": {
+          "privacyStatus": "private",
+          "publishAt": "={{ $('Chuẩn Hóa Tiêu Đề & SEO').item.json.scheduled_publish_at }}",
+          "description": "={{ $('Chuẩn Hóa Tiêu Đề & SEO').item.json.ai_description }}",
+          "tags": "={{ $('Chuẩn Hóa Tiêu Đề & SEO').item.json.ai_tags }}"
+        }
+      },
+      "id": "youtube-scheduled-upload",
+      "name": "YouTube Studio: Lên Lịch Phát Hành (publishAt)",
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        1420,
+        220
+      ],
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "youtube-credential",
+          "name": "YouTube account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst ytItems = $input.all();\nconst metaList = $('Chuẩn Hóa Tiêu Đề & SEO').all();\n\nconst results = [];\n\nfor (let i = 0; i < ytItems.length; i++) {\n  const ytRes = ytItems[i].json || {};\n  const meta = metaList[i]?.json || {};\n  const youtubeId = ytRes.uploadId || ytRes.id || '';\n  const youtubeUrl = youtubeId ? `https://youtube.com/shorts/${youtubeId}` : 'Đã lên lịch trên YouTube Studio';\n\n  const record = {\n    video_id: meta.video_id || '',\n    original_url: meta.original_url || '',\n    title: meta.ai_title || '',\n    youtube_url: youtubeUrl,\n    youtube_id: youtubeId,\n    scheduled_publish_at: meta.scheduled_publish_at || '',\n    trigger_type: 'Schedule 7h'\n  };\n\n  helper.appendPosted(record);\n\n  const message = `🎬 ĐÃ LÊN LỊCH SHORTS THÀNH CÔNG!\n📌 Tiêu đề: ${meta.ai_title || 'Video Shorts'}\n⏰ Thời gian phát hành: ${meta.scheduled_formatted || meta.scheduled_publish_at}\n🔗 Link Shorts: ${youtubeUrl}\n📱 Video gốc: ${meta.original_url || ''}`;\n\n  results.push({\n    json: {\n      ...meta,\n      youtube_id: youtubeId,\n      youtube_url: youtubeUrl,\n      telegram_message: message\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "append-to-posted-excel",
+      "name": "Ghi Nhật Ký Vào posted_videos.xlsx",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1660,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID || 'YOUR_TELEGRAM_CHAT_ID' }}",
+        "text": "={{ $json.telegram_message }}",
+        "additionalFields": {}
+      },
+      "id": "telegram-send-summary",
+      "name": "Gửi Báo Cáo Qua Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1900,
+        220
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-credential",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "7:00 AM Hàng Ngày": {
+      "main": [
+        [
+          {
+            "node": "Lấy 3 Video & MP4 Không Logo (TikWM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bấm Chạy Thử Ngay (Manual Test)": {
+      "main": [
+        [
+          {
+            "node": "Lấy 3 Video & MP4 Không Logo (TikWM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy 3 Video & MP4 Không Logo (TikWM)": {
+      "main": [
+        [
+          {
+            "node": "Gemini AI: Phân Tích & Sinh Tiêu Đề/Mô Tả",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini AI: Phân Tích & Sinh Tiêu Đề/Mô Tả": {
+      "main": [
+        [
+          {
+            "node": "Chuẩn Hóa Tiêu Đề & SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuẩn Hóa Tiêu Đề & SEO": {
+      "main": [
+        [
+          {
+            "node": "Tải Binary Video MP4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tải Binary Video MP4": {
+      "main": [
+        [
+          {
+            "node": "YouTube Studio: Lên Lịch Phát Hành (publishAt)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube Studio: Lên Lịch Phát Hành (publishAt)": {
+      "main": [
+        [
+          {
+            "node": "Ghi Nhật Ký Vào posted_videos.xlsx",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi Nhật Ký Vào posted_videos.xlsx": {
+      "main": [
+        [
+          {
+            "node": "Gửi Báo Cáo Qua Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
