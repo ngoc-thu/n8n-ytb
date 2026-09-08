@@ -6,7 +6,7 @@ services:
     container_name: n8n_youtube_shorts
     restart: unless-stopped
     ports:
-      - "5678:5678"
+      - "5680:5678"
     env_file:
       - .env
     environment:
@@ -14,7 +14,7 @@ services:
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
       - NODE_ENV=production
-      - WEBHOOK_URL=http://localhost:5678/
+      - WEBHOOK_URL=http://localhost:5680/
       - GENERIC_TIMEZONE=Asia/Ho_Chi_Minh
       - TZ=Asia/Ho_Chi_Minh
       - N8N_COMMUNITY_PACKAGES_ENABLED=true
@@ -23,10 +23,13 @@ services:
       - N8N_DEFAULT_BINARY_DATA_MODE=filesystem
       - N8N_PAYLOAD_SIZE_MAX=256
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - VIDEOS_FILE_PATH=${VIDEOS_FILE_PATH:-/home/ngoctien/ngoctien/code/n8n/collect-data-automation/data/videos.xlsx}
     working_dir: /data
     volumes:
       - n8n_data:/home/node/.n8n
       - ./:/data
+      - /home/ngoctien/ngoctien/code/n8n/collect-data-automation/data:/home/ngoctien/ngoctien/code/n8n/collect-data-automation/data:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

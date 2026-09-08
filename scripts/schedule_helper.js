@@ -3,8 +3,17 @@ const path = require('path');
 const zlib = require('zlib');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const POSTED_FILE = path.join(ROOT_DIR, 'posted_videos.xlsx');
-const MASTER_FILE = path.join(ROOT_DIR, 'videos.xlsx');
+const POSTED_FILE = process.env.POSTED_FILE_PATH || path.join(ROOT_DIR, 'posted_videos.xlsx');
+
+function getMasterFilePath() {
+  const envPath = process.env.VIDEOS_FILE_PATH;
+  if (envPath && fs.existsSync(envPath)) return envPath;
+  const externalPath = '/home/ngoctien/ngoctien/code/n8n/collect-data-automation/data/videos.xlsx';
+  if (fs.existsSync(externalPath)) return externalPath;
+  const localPath = path.join(ROOT_DIR, 'videos.xlsx');
+  if (fs.existsSync(localPath)) return localPath;
+  return envPath || externalPath;
+}
 
 // Minimal ZIP reader
 function readZipFile(zipPath, targetFileName) {
@@ -47,23 +56,28 @@ function parseSheetRows(sheetXml) {
   const rowMatches = sheetXml.match(/<row[^>]*>(.*?)<\/row>/gs);
   if (!rowMatches) return rows;
 
+  const cellRegex = /<c\s+([^>]*?)(?:\/>|>(.*?)<\/c>)/gs;
+
   for (const rowXml of rowMatches) {
     const rowObj = {};
-    const cells = rowXml.match(/<c\s+r="([A-Z]+)(\d+)"[^>]*>(.*?)<\/c>/gs);
-    if (cells) {
-      for (const cell of cells) {
-        const colMatch = cell.match(/r="([A-Z]+)\d+"/);
-        if (!colMatch) continue;
-        const col = colMatch[1];
-        const tMatch = cell.match(/<t[^>]*>(.*?)<\/t>/s) || cell.match(/<v>(.*?)<\/v>/s);
-        let val = tMatch ? tMatch[1] : '';
+    cellRegex.lastIndex = 0;
+    let match;
+    while ((match = cellRegex.exec(rowXml)) !== null) {
+      const attrs = match[1];
+      const inner = match[2] || '';
+      const colMatch = attrs.match(/r="([A-Z]+)\d+"/);
+      if (!colMatch) continue;
+      const col = colMatch[1];
+      const tMatch = inner.match(/<t[^>]*>(.*?)<\/t>/s) || inner.match(/<v>(.*?)<\/v>/s);
+      let val = tMatch ? tMatch[1] : '';
+      if (val) {
         val = val.replace(/&amp;/g, '&')
                  .replace(/&lt;/g, '<')
                  .replace(/&gt;/g, '>')
                  .replace(/&quot;/g, '"')
                  .replace(/&apos;/g, "'");
-        rowObj[col] = val.trim();
       }
+      rowObj[col] = val.trim();
     }
     rows.push(rowObj);
   }
@@ -83,6 +97,8 @@ function getPostedData() {
     const row = rows[i];
     const vid = row['B'];
     if (vid) ids.add(String(vid).trim());
+    const origUrl = row['C'];
+    if (origUrl) ids.add(String(origUrl).trim());
     const sched = row['G'];
     if (sched) {
       const d = new Date(sched);
@@ -96,10 +112,16 @@ function getPostedData() {
   return { ids, lastScheduled, count: ids.size };
 }
 
-// Calculate the next 6 schedule slots (3 per day: 08:00, 12:00, 20:00)
+// Calculate the next schedule slots (5 per day: 07:00, 11:30, 15:00, 19:00, 21:30)
 function calculateSlots(lastScheduledDate, count = 6) {
   const slots = [];
-  const hours = [8, 12, 20]; // 3 slots per day
+  const slotsConfig = [
+    { hour: 7, minute: 0 },
+    { hour: 11, minute: 30 },
+    { hour: 15, minute: 0 },
+    { hour: 19, minute: 0 },
+    { hour: 21, minute: 30 }
+  ];
 
   // Get current date in Vietnam time (UTC+7)
   const nowUtc = new Date();
@@ -107,51 +129,38 @@ function calculateSlots(lastScheduledDate, count = 6) {
   const vnNow = new Date(nowUtc.getTime() + (7 * 60 + nowUtc.getTimezoneOffset()) * 60000);
 
   let startDate = new Date(vnNow);
-  startDate.setHours(0, 0, 0, 0);
-
-  // If lastScheduledDate is in the future, start scheduling after that date
   if (lastScheduledDate) {
     const lastVn = new Date(lastScheduledDate.getTime() + (7 * 60 + lastScheduledDate.getTimezoneOffset()) * 60000);
-    const lastDay = new Date(lastVn);
-    lastDay.setHours(0, 0, 0, 0);
-
-    // Find the next hour slot
-    const lastHour = lastVn.getHours();
-    let nextHourIdx = hours.findIndex(h => h > lastHour);
-    if (nextHourIdx === -1) {
-      // Day is full, move to next day slot 0 (08:00)
-      startDate = new Date(lastDay.getTime() + 24 * 60 * 60 * 1000);
-    } else {
-      startDate = new Date(lastDay);
+    if (lastVn > startDate) {
+      startDate = new Date(lastVn);
     }
   }
 
-  let curDay = new Date(startDate);
-  while (slots.length < count) {
-    for (const h of hours) {
-      if (slots.length >= count) break;
-      const slotTime = new Date(curDay);
-      slotTime.setHours(h, 0, 0, 0);
+  let curDay = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
 
-      // If slotTime is in the past compared to vnNow, skip to next
-      if (slotTime <= vnNow && (!lastScheduledDate || slotTime <= lastScheduledDate)) {
+  while (slots.length < count) {
+    for (const sc of slotsConfig) {
+      if (slots.length >= count) break;
+
+      const slotDt = new Date(curDay.getFullYear(), curDay.getMonth(), curDay.getDate(), sc.hour, sc.minute, 0);
+
+      // Slot must be in future (with 15 min buffer from right now)
+      if (slotDt.getTime() <= vnNow.getTime() + 15 * 60 * 1000) {
         continue;
       }
 
-      // Format ISO string with +07:00
-      const yyyy = slotTime.getFullYear();
-      const mm = String(slotTime.getMonth() + 1).padStart(2, '0');
-      const dd = String(slotTime.getDate()).padStart(2, '0');
-      const hh = String(slotTime.getHours()).padStart(2, '0');
-      const min = '00';
-      const sec = '00';
-      const isoVn = `${yyyy}-${mm}-${dd}T${hh}:${min}:${sec}+07:00`;
+      const yyyy = slotDt.getFullYear();
+      const mm = String(slotDt.getMonth() + 1).padStart(2, '0');
+      const dd = String(slotDt.getDate()).padStart(2, '0');
+      const hh = String(slotDt.getHours()).padStart(2, '0');
+      const min = String(slotDt.getMinutes()).padStart(2, '0');
 
+      const isoVn = `${yyyy}-${mm}-${dd}T${hh}:${min}:00+07:00`;
       slots.push({
         iso: new Date(isoVn).toISOString(),
         iso_vn: isoVn,
-        formatted: `${dd}/${mm}/${yyyy} ${hh}:00`,
-        slotHour: `${hh}:00`
+        formatted: `${dd}/${mm}/${yyyy} ${hh}:${min}`,
+        slotHour: `${hh}:${min}`
       });
     }
     // Next day
@@ -164,8 +173,9 @@ function calculateSlots(lastScheduledDate, count = 6) {
 // Get next N unposted videos from videos.xlsx
 function getNextBatch(batchSize = 6) {
   const posted = getPostedData();
-  const xmlBuf = readZipFile(MASTER_FILE, 'xl/worksheets/sheet1.xml');
-  if (!xmlBuf) throw new Error('Cannot read videos.xlsx');
+  const masterFile = getMasterFilePath();
+  const xmlBuf = readZipFile(masterFile, 'xl/worksheets/sheet1.xml');
+  if (!xmlBuf) throw new Error(`Cannot read videos.xlsx at: ${masterFile}`);
 
   const rows = parseSheetRows(xmlBuf.toString('utf8'));
   const unposted = [];
@@ -178,7 +188,8 @@ function getNextBatch(batchSize = 6) {
     if (!vid && !vUrl) continue;
 
     const idKey = String(vid || vUrl).trim();
-    if (!posted.ids.has(idKey)) {
+    const urlKey = vUrl ? String(vUrl).trim() : null;
+    if (!posted.ids.has(idKey) && (!urlKey || !posted.ids.has(urlKey))) {
       unposted.push({
         video_id: idKey,
         original_url: vUrl,
@@ -197,7 +208,7 @@ function getNextBatch(batchSize = 6) {
     scheduled_publish_at: slots[idx] ? slots[idx].iso : null,
     scheduled_formatted: slots[idx] ? slots[idx].formatted : null,
     slot_hour: slots[idx] ? slots[idx].slotHour : null,
-    day_offset: Math.floor(idx / 3) + 1,
+    day_offset: Math.floor(idx / 5) + 1,
     batch_index: idx + 1
   }));
 
