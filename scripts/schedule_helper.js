@@ -178,9 +178,8 @@ function getNextBatch(batchSize = 6) {
   if (!xmlBuf) throw new Error(`Cannot read videos.xlsx at: ${masterFile}`);
 
   const rows = parseSheetRows(xmlBuf.toString('utf8'));
-  const unposted = [];
-
   // Master columns: A:Platform, B:Account, C:Preview, D:Title, E:Likes, F:Views, G:Comments, H:Shares, I:Published At, J:Collected At, K:Video URL, L:Video ID
+  const unpostedCandidates = [];
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
     const vid = row['L'];
@@ -190,17 +189,33 @@ function getNextBatch(batchSize = 6) {
     const idKey = String(vid || vUrl).trim();
     const urlKey = vUrl ? String(vUrl).trim() : null;
     if (!posted.ids.has(idKey) && (!urlKey || !posted.ids.has(urlKey))) {
-      unposted.push({
+      const pubAt = row['I'] || row['J'] || '';
+      unpostedCandidates.push({
         video_id: idKey,
         original_url: vUrl,
         raw_title: row['D'] || row['C'] || '',
         account: row['B'] || '',
         likes: row['E'] || '0',
-        views: row['F'] || '0'
+        views: row['F'] || '0',
+        published_at: pubAt,
+        rowIndex: i
       });
-      if (unposted.length >= batchSize) break;
     }
   }
+
+  // Sắp xếp ưu tiên video cũ nhất trước
+  unpostedCandidates.sort((a, b) => {
+    if (a.published_at && b.published_at) {
+      const timeA = new Date(a.published_at).getTime();
+      const timeB = new Date(b.published_at).getTime();
+      if (!isNaN(timeA) && !isNaN(timeB) && timeA !== timeB) {
+        return timeA - timeB; // Cũ nhất trước
+      }
+    }
+    return b.rowIndex - a.rowIndex; // Cuối bảng tính là video cũ hơn
+  });
+
+  const unposted = unpostedCandidates.slice(0, batchSize);
 
   const slots = calculateSlots(posted.lastScheduled, unposted.length);
   const result = unposted.map((item, idx) => ({
