@@ -481,11 +481,79 @@ function writeXlsxFast(filePath, headers, rows) {
   fs.writeFileSync(filePath, finalZip);
 }
 
+// Detection of meaningless / junk captions (e.g. ".,.", ".,.,", "...", emojis, "aaaaa", "hahahaha")
+function isJunkTitle(str) {
+  if (!str || typeof str !== 'string') return true;
+  let clean = str.replace(/#\S+/g, '').replace(/@\S+/g, '').replace(/https?:\/\/\S+/g, '').trim();
+  const lettersOnly = clean.replace(/[^a-zA-Z0-9\u00C0-\u024F\u1EA0-\u1EF9]/g, '');
+  if (lettersOnly.length < 4) return true;
+  if (/^(.)\1+$/i.test(lettersOnly)) return true;
+  if (/^(ha|he|hi|ho|hu|ah|uh|oh|a)+\d*$/i.test(lettersOnly)) return true;
+  const words = clean.split(/\s+/).filter(w => w.length > 0);
+  if (words.length < 2 && lettersOnly.length < 8) return true;
+  return false;
+}
+
+const VIRAL_FALLBACK_TITLES = [
+  'Khoảnh khắc triệu view khiến ai cũng ngỡ ngàng',
+  'Xem ngay kẻo tiếc - Cực phẩm xu hướng hôm nay',
+  'Đoạn video đang gây bão mạng xã hội',
+  'Khoảnh khắc siêu cuốn xem đi xem lại không chán',
+  'Cực phẩm Shorts hôm nay bạn nhất định phải xem',
+  'Cái kết bất ngờ khiến bạn không thể rời mắt',
+  'Video triệu view đỉnh chóp trên mạng xã hội',
+  'Cực phẩm visual khiến tim bạn tan chảy'
+];
+
+function getViralFallbackTitle(idx = 0) {
+  return VIRAL_FALLBACK_TITLES[idx % VIRAL_FALLBACK_TITLES.length];
+}
+
+function sanitizeTitle(rawTitle, fallbackTitle = 'Video Shorts cực hay') {
+  if (!rawTitle || typeof rawTitle !== 'string') {
+    return `${fallbackTitle} #Shorts`;
+  }
+  let title = rawTitle.replace(/#\S+/g, '').replace(/https?:\/\/\S+/g, '').trim();
+  // Strip leading & trailing dots, commas, symbols, punctuation
+  title = title.replace(/^[\s.,:;\-_"'~…!@#$%^&*()+=/\\|<>?`]+/, '')
+               .replace(/[\s.,:;\-_"'~…!@#$%^&*()+=/\\|<>?`]+$/, '')
+               .trim();
+  // Collapse consecutive punctuations like ... or .,.
+  title = title.replace(/[.,:;\-_~]{2,}/g, ' ').replace(/\s+/g, ' ').trim();
+  if (isJunkTitle(title)) {
+    title = fallbackTitle;
+  }
+  if (title.length > 80) {
+    title = title.substring(0, 77).trim() + '...';
+  }
+  if (!title.includes('#Shorts') && !title.includes('#shorts')) {
+    title = `${title} #Shorts`;
+  }
+  return title;
+}
+
+function getFallbackDescription(title, idx = 0) {
+  const ctas = [
+    '👉 Đừng quên bấm Like và Đăng ký kênh để đón xem thêm nhiều video hấp dẫn mỗi ngày nhé!',
+    '👉 Bấm Đăng ký kênh và bật chuông thông báo để không bỏ lỡ những video cực hot tiếp theo nha!',
+    '👉 Thấy hay hãy nhấn Like & Đăng ký kênh để ủng hộ mình ra thêm nhiều video triệu view nữa nhé!',
+    '👉 Đăng ký kênh ngay hôm nay để cùng khám phá thêm nhiều khoảnh khắc đỉnh cao nhé!'
+  ];
+  const cta = ctas[idx % ctas.length];
+  const cleanTitle = (title || 'Video Shorts cực hay').replace(/#Shorts/gi, '').trim();
+  return `${cleanTitle} - Video ngắn giải trí cực cuốn!\n\n${cta}\n\n#Shorts #xuhuong #trend #viral #fyp`;
+}
+
 // Export module for direct use in n8n Code node
 module.exports = {
   getNextBatch,
   getNextBatchWithVideos,
-  appendPosted
+  appendPosted,
+  isJunkTitle,
+  VIRAL_FALLBACK_TITLES,
+  getViralFallbackTitle,
+  sanitizeTitle,
+  getFallbackDescription
 };
 
 // CLI handler
