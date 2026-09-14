@@ -1,6 +1,7 @@
 {
   "id": "ytb-shorts-schedule-7am",
   "name": "YouTube Shorts - Lên lịch 7h Sáng (5 Khung Giờ/Ngày: 7h-11h30-15h-19h-21h30)",
+  "active": true,
   "nodes": [
     {
       "parameters": {
@@ -61,7 +62,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"Bạn là chuyên gia sáng tạo nội dung YouTube Shorts viral. Hãy viết tiêu đề và mô tả tiếng Việt cực kỳ cuốn hút cho video ngắn sau:\\n\\nThông tin video:\\n- Nội dung video: {{ $json.origin_title }}\\n- Thời lượng: {{ $json.duration }} giây\\n\\nYêu cầu bắt buộc:\\n1. 'title': Tiêu đề giật tít, tò mò, kích thích bấm xem, dưới 80 ký tự, luôn kết thúc bằng #Shorts.\\n2. 'description': Mô tả hấp dẫn 2-3 câu bằng tiếng Việt giới thiệu nội dung video + Lời kêu gọi bấm Like và Đăng ký kênh + 5 hashtag hot (#Shorts #xuhuong #fyp...). Tuyệt đối KHÔNG nhắc tên tác giả gốc hay kênh nguồn nào.\\n3. 'tags': Mảng 6-8 từ khóa ngắn liên quan.\\n\\nTrả về ĐÚNG JSON thuần dạng: {\\\"title\\\": \\\"...\\\", \\\"description\\\": \\\"...\\\", \\\"tags\\\": [\\\"...\\\"]}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
+        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"You are an expert viral YouTube Shorts creator and strategist. Craft a highly engaging, viral English title, description, and tags for the following short video:\\n\\nVideo Information:\\n- Original caption/title: {{ $json.origin_title }}\\n- Duration: {{ $json.duration }} seconds\\n\\nStrict Requirements:\\n1. 'title': Click-worthy, intriguing, high-converting viral hook under 80 characters, strictly in English, and always ending with #Shorts.\\n2. 'description': Engaging 2-3 sentence English description introducing the video hook + Call to action (Like and Subscribe) + 5 viral hashtags (#Shorts #viral #trending #fyp #foryou). Do NOT mention the original author name or source channel.\\n3. 'tags': Array of 6-8 relevant English keywords.\\n4. Even if the original caption is in Vietnamese or another language, ALL outputs ('title', 'description', 'tags') MUST BE IN ENGLISH.\\n\\nReturn ONLY valid JSON format: {\\\"title\\\": \\\"...\\\", \\\"description\\\": \\\"...\\\", \\\"tags\\\": [\\\"...\\\"]}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
         "options": {
           "response": {
             "response": {
@@ -81,7 +82,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst tikwmItems = $('Lấy 3 Video & MP4 Không Logo (TikWM)').all();\n\nreturn items.map((item, idx) => {\n  const geminiRes = item.json;\n  const meta = tikwmItems[idx]?.json || {};\n  let title = '';\n  let description = '';\n  let tags = ['shorts', 'xuhuong', 'trend'];\n\n  try {\n    if (geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n      const text = geminiRes.candidates[0].content.parts[0].text;\n      const parsed = JSON.parse(text);\n      if (parsed.title && !helper.isJunkTitle(parsed.title)) {\n        title = parsed.title.trim();\n      }\n      if (parsed.description && parsed.description.trim().length > 15) {\n        description = parsed.description.trim();\n      }\n      if (parsed.tags && Array.isArray(parsed.tags)) {\n        tags = parsed.tags;\n      }\n    }\n  } catch (e) {}\n\n  const fallbackBase = helper.getViralFallbackTitle(idx);\n  title = helper.sanitizeTitle(title || meta.raw_origin_title || meta.origin_title, fallbackBase);\n\n  if (!description || helper.isJunkTitle(description)) {\n    description = helper.getFallbackDescription(title, idx);\n  }\n\n  return {\n    json: {\n      ...meta,\n      ai_title: title,\n      ai_description: description,\n      ai_tags: tags.join(',')\n    }\n  };\n});"
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst tikwmItems = $('Lấy 3 Video & MP4 Không Logo (TikWM)').all();\n\nreturn items.map((item, idx) => {\n  const geminiRes = item.json;\n  const meta = tikwmItems[idx]?.json || {};\n  let title = '';\n  let description = '';\n  let tags = ['shorts', 'viral', 'trending', 'fyp'];\n\n  try {\n    if (geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n      const text = geminiRes.candidates[0].content.parts[0].text;\n      const parsed = JSON.parse(text);\n      if (parsed.title && !helper.isJunkTitle(parsed.title)) {\n        title = parsed.title.trim();\n      }\n      if (parsed.description && parsed.description.trim().length > 15) {\n        description = parsed.description.trim();\n      }\n      if (parsed.tags && Array.isArray(parsed.tags)) {\n        tags = parsed.tags;\n      }\n    }\n  } catch (e) {}\n\n  const fallbackBase = helper.getViralFallbackTitle(idx);\n  title = helper.sanitizeTitle(title || meta.raw_origin_title || meta.origin_title, fallbackBase);\n\n  if (!description || helper.isJunkTitle(description)) {\n    description = helper.getFallbackDescription(title, idx);\n  }\n\n  return {\n    json: {\n      ...meta,\n      ai_title: title,\n      ai_description: description,\n      ai_tags: tags.join(',')\n    }\n  };\n});"
       },
       "id": "parse-ai-output-fallback",
       "name": "Chuẩn Hóa Tiêu Đề & SEO",
@@ -110,6 +111,19 @@
     },
     {
       "parameters": {
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst results = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  if (!item.binary || !item.binary.data) {\n    results.push(item);\n    continue;\n  }\n  const inputBuffer = await this.helpers.getBinaryDataBuffer(i, 'data');\n  const enhancedBuffer = await helper.enhanceVideoBuffer(inputBuffer);\n  const newBinary = await this.helpers.prepareBinaryData(enhancedBuffer, 'shorts_1080p.mp4', 'video/mp4');\n  results.push({\n    json: item.json,\n    binary: {\n      data: newBinary\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "enhance-video-1080p",
+      "name": "Nâng Cấp 1080p Siêu Nét (FFmpeg)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        220
+      ]
+    },
+    {
+      "parameters": {
         "resource": "video",
         "operation": "upload",
         "title": "={{ $('Chuẩn Hóa Tiêu Đề & SEO').item.json.ai_title }}",
@@ -127,7 +141,7 @@
       "type": "n8n-nodes-base.youTube",
       "typeVersion": 1,
       "position": [
-        1420,
+        1620,
         220
       ],
       "credentials": {
@@ -229,6 +243,17 @@
       ]
     },
     "Tải Binary Video MP4": {
+      "main": [
+        [
+          {
+            "node": "Nâng Cấp 1080p Siêu Nét (FFmpeg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nâng Cấp 1080p Siêu Nét (FFmpeg)": {
       "main": [
         [
           {

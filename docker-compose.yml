@@ -29,6 +29,8 @@ services:
     volumes:
       - n8n_data:/home/node/.n8n
       - ./:/data
+      - ./bin/ffmpeg:/usr/local/bin/ffmpeg:ro
+      - ./bin/ffprobe:/usr/local/bin/ffprobe:ro
       - /home/ngoctien/ngoctien/code/n8n/collect-data-automation/data:/home/ngoctien/ngoctien/code/n8n/collect-data-automation/data:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"

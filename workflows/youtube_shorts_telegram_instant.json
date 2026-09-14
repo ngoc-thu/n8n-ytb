@@ -1,6 +1,7 @@
 {
   "id": "ytb-shorts-telegram-instant",
   "name": "YouTube Shorts - Đăng Tức Thì Qua Telegram (Link / Video)",
+  "active": true,
   "nodes": [
     {
       "parameters": {
@@ -80,7 +81,7 @@
     },
     {
       "parameters": {
-        "url": "=https://www.tikwm.com/api/?url={{ encodeURIComponent($json.tiktok_url) }}",
+        "url": "=https://www.tikwm.com/api/?hd=1&url={{ encodeURIComponent($json.tiktok_url) }}",
         "options": {}
       },
       "id": "fetch-tikwm-instant",
@@ -94,7 +95,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nlet helper;\ntry {\n  helper = require(path.resolve('scripts/schedule_helper.js'));\n} catch (e) {}\n\nconst tikwm = $json;\nconst prev = $('Phân Tích Tin Nhắn Telegram').item.json;\n\nif (tikwm.code !== 0 || !tikwm.data || !tikwm.data.play) {\n  throw new Error(`Không thể lấy video TikTok: ${tikwm.msg || 'Link không hợp lệ'}`);\n}\n\nconst rawTitle = prev.caption || tikwm.data.title || '';\nlet promptTitle = rawTitle;\nif (!rawTitle || (helper && helper.isJunkTitle(rawTitle))) {\n  promptTitle = 'Video ngắn giải trí, xu hướng thịnh hành cực cuốn';\n}\n\nreturn {\n  json: {\n    ...prev,\n    video_id: String(tikwm.data.id || Date.now()),\n    play_url: tikwm.data.play,\n    duration: tikwm.data.duration,\n    origin_title: promptTitle,\n    raw_origin_title: rawTitle,\n    author_name: tikwm.data.author ? tikwm.data.author.nickname : ''\n  }\n};"
+        "jsCode": "const path = require('path');\nlet helper;\ntry {\n  helper = require(path.resolve('scripts/schedule_helper.js'));\n} catch (e) {}\n\nconst tikwm = $json;\nconst prev = $('Phân Tích Tin Nhắn Telegram').item.json;\n\nif (tikwm.code !== 0 || !tikwm.data || (!tikwm.data.play && !tikwm.data.hdplay)) {\n  throw new Error(`Không thể lấy video TikTok: ${tikwm.msg || 'Link không hợp lệ'}`);\n}\n\nconst bestPlayUrl = tikwm.data.hdplay || tikwm.data.play;\nconst rawTitle = prev.caption || tikwm.data.title || '';\nlet promptTitle = rawTitle;\nif (!rawTitle || (helper && helper.isJunkTitle(rawTitle))) {\n  promptTitle = 'Video ngắn giải trí, xu hướng thịnh hành cực cuốn';\n}\n\nreturn {\n  json: {\n    ...prev,\n    video_id: String(tikwm.data.id || Date.now()),\n    play_url: bestPlayUrl,\n    duration: tikwm.data.duration,\n    origin_title: promptTitle,\n    raw_origin_title: rawTitle,\n    author_name: tikwm.data.author ? tikwm.data.author.nickname : ''\n  }\n};"
       },
       "id": "extract-tikwm-instant",
       "name": "Trích Xuất Thông Tin Video",
@@ -102,21 +103,6 @@
       "typeVersion": 2,
       "position": [
         1140,
-        220
-      ]
-    },
-    {
-      "parameters": {
-        "url": "={{ $json.play_url }}",
-        "responseFormat": "file",
-        "options": {}
-      },
-      "id": "download-instant-mp4",
-      "name": "Tải Binary Video MP4",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1360,
         220
       ]
     },
@@ -135,7 +121,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"Bạn là chuyên gia YouTube Shorts viral. Hãy viết tiêu đề và mô tả tiếng Việt cho video sau:\\n\\nThông tin video: {{ $('Trích Xuất Thông Tin Video').item.json.origin_title }}\\nThời lượng: {{ $('Trích Xuất Thông Tin Video').item.json.duration }}s\\n\\nYêu cầu:\\n1. title: Giật tít, tò mò, < 80 ký tự, kết thúc bằng #Shorts\\n2. description: Mô tả hấp dẫn 2-3 câu bằng tiếng Việt giới thiệu nội dung video + Kêu gọi bấm Like & Đăng ký kênh + 5 hashtags hot (#Shorts #xuhuong #fyp...). Tuyệt đối KHÔNG nhắc tên tác giả gốc hay kênh nguồn nào\\n3. tags: Mảng 6-8 từ khóa liên quan\\n\\nTrả về JSON: {\\\"title\\\": \\\"...\\\", \\\"description\\\": \\\"...\\\", \\\"tags\\\": [\\\"...\\\"]}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
+        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"You are an expert viral YouTube Shorts creator and strategist. Craft a highly engaging, viral English title, description, and tags for the following short video:\\n\\nVideo Information:\\n- Original caption/title: {{ $('Trích Xuất Thông Tin Video').item.json.origin_title }}\\n- Duration: {{ $('Trích Xuất Thông Tin Video').item.json.duration }}s\\n\\nStrict Requirements:\\n1. 'title': Click-worthy, intriguing, high-converting viral hook under 80 characters, strictly in English, and always ending with #Shorts.\\n2. 'description': Engaging 2-3 sentence English description introducing the video hook + Call to action (Like and Subscribe) + 5 viral hashtags (#Shorts #viral #trending #fyp #foryou). Do NOT mention the original author name or source channel.\\n3. 'tags': Array of 6-8 relevant English keywords.\\n4. Even if the original caption is in Vietnamese or another language, ALL outputs ('title', 'description', 'tags') MUST BE IN ENGLISH.\\n\\nReturn ONLY valid JSON format: {\\\"title\\\": \\\"...\\\", \\\"description\\\": \\\"...\\\", \\\"tags\\\": [\\\"...\\\"]}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
         "options": {
           "response": {
             "response": {
@@ -149,20 +135,48 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1580,
+        1360,
         220
       ]
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nlet helper;\ntry {\n  helper = require(path.resolve('scripts/schedule_helper.js'));\n} catch (e) {}\n\nfunction isJunk(str) {\n  if (helper && helper.isJunkTitle) return helper.isJunkTitle(str);\n  if (!str || typeof str !== 'string') return true;\n  let clean = str.replace(/#\\S+/g, '').replace(/@\\S+/g, '').trim();\n  const letters = clean.replace(/[^a-zA-Z0-9\\u00C0-\\u024F\\u1EA0-\\u1EF9]/g, '');\n  if (letters.length < 4) return true;\n  return false;\n}\n\nfunction cleanTitle(raw, fallback = 'Khoảnh khắc triệu view khiến ai cũng ngỡ ngàng') {\n  if (helper && helper.sanitizeTitle) return helper.sanitizeTitle(raw, fallback);\n  if (!raw || typeof raw !== 'string') return `${fallback} #Shorts`;\n  let t = raw.replace(/#\\S+/g, '').trim();\n  t = t.replace(/^[\\s.,:;\\-_\"'~…!@#$%^&*()+=/\\\\|<>?`]+/, '').replace(/[\\s.,:;\\-_\"'~…!@#$%^&*()+=/\\\\|<>?`]+$/, '').trim();\n  if (isJunk(t)) t = fallback;\n  if (!t.includes('#Shorts') && !t.includes('#shorts')) t = `${t} #Shorts`;\n  return t;\n}\n\nconst geminiRes = $json;\nconst meta = $('Trích Xuất Thông Tin Video').item.json;\nlet title = '';\nlet description = '';\nlet tags = ['shorts', 'xuhuong', 'trend'];\n\ntry {\n  if (geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n    const text = geminiRes.candidates[0].content.parts[0].text;\n    const parsed = JSON.parse(text);\n    if (parsed.title && !isJunk(parsed.title)) title = parsed.title.trim();\n    if (parsed.description && parsed.description.trim().length > 15) description = parsed.description.trim();\n    if (parsed.tags && Array.isArray(parsed.tags)) tags = parsed.tags;\n  }\n} catch (e) {}\n\ntitle = cleanTitle(title || meta.raw_origin_title || meta.origin_title);\n\nif (!description || isJunk(description) || description.trim().length < 15) {\n  const cleanTitleStr = (title || 'Video Shorts cực hay').replace(/#Shorts/gi, '').trim();\n  description = `${cleanTitleStr} - Video ngắn giải trí cực cuốn!\\n\\n👉 Đừng quên bấm Like và Đăng ký kênh để đón xem thêm nhiều video hấp dẫn mỗi ngày nhé!\\n\\n#Shorts #xuhuong #trend #viral #fyp`;\n}\n\nreturn {\n  json: {\n    ...meta,\n    ai_title: title,\n    ai_description: description,\n    ai_tags: tags.join(',')\n  }\n};"
+        "jsCode": "const path = require('path');\nlet helper;\ntry {\n  helper = require(path.resolve('scripts/schedule_helper.js'));\n} catch (e) {}\n\nfunction isJunk(str) {\n  if (helper && helper.isJunkTitle) return helper.isJunkTitle(str);\n  if (!str || typeof str !== 'string') return true;\n  let clean = str.replace(/#\\S+/g, '').replace(/@\\S+/g, '').trim();\n  const letters = clean.replace(/[^a-zA-Z0-9\\u00C0-\\u024F\\u1EA0-\\u1EF9]/g, '');\n  if (letters.length < 4) return true;\n  return false;\n}\n\nfunction cleanTitle(raw, fallback = 'This viral moment will blow your mind') {\n  if (helper && helper.sanitizeTitle) return helper.sanitizeTitle(raw, fallback);\n  if (!raw || typeof raw !== 'string') return `${fallback} #Shorts`;\n  let t = raw.replace(/#\\S+/g, '').trim();\n  t = t.replace(/^[\\s.,:;\\-_\"'~…!@#$%^&*()+=/\\\\|<>?`]+/, '').replace(/[\\s.,:;\\-_\"'~…!@#$%^&*()+=/\\\\|<>?`]+$/, '').trim();\n  if (isJunk(t)) t = fallback;\n  if (!t.includes('#Shorts') && !t.includes('#shorts')) t = `${t} #Shorts`;\n  return t;\n}\n\nconst geminiRes = $json;\nconst meta = $('Trích Xuất Thông Tin Video').item.json;\nlet title = '';\nlet description = '';\nlet tags = ['shorts', 'viral', 'trending', 'fyp'];\n\ntry {\n  if (geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n    const text = geminiRes.candidates[0].content.parts[0].text;\n    const parsed = JSON.parse(text);\n    if (parsed.title && !isJunk(parsed.title)) title = parsed.title.trim();\n    if (parsed.description && parsed.description.trim().length > 15) description = parsed.description.trim();\n    if (parsed.tags && Array.isArray(parsed.tags)) tags = parsed.tags;\n  }\n} catch (e) {}\n\ntitle = cleanTitle(title || meta.raw_origin_title || meta.origin_title);\n\nif (!description || isJunk(description) || description.trim().length < 15) {\n  const cleanTitleStr = (title || 'Viral Shorts Video').replace(/#Shorts/gi, '').trim();\n  description = `${cleanTitleStr} - Amazing entertainment short!\\n\\n👉 Don't forget to Like and Subscribe for more incredible videos every day!\\n\\n#Shorts #viral #trending #fyp #foryou`;\n}\n\nreturn {\n  json: {\n    ...meta,\n    ai_title: title,\n    ai_description: description,\n    ai_tags: tags.join(',')\n  }\n};"
       },
       "id": "prepare-upload-meta",
       "name": "Chuẩn Hóa Tiêu Đề",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
+        1580,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.play_url }}",
+        "responseFormat": "file",
+        "options": {}
+      },
+      "id": "download-instant-mp4",
+      "name": "Tải Binary Video MP4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
         1800,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst results = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  if (!item.binary || !item.binary.data) {\n    results.push(item);\n    continue;\n  }\n  const inputBuffer = await this.helpers.getBinaryDataBuffer(i, 'data');\n  const enhancedBuffer = await helper.enhanceVideoBuffer(inputBuffer);\n  const newBinary = await this.helpers.prepareBinaryData(enhancedBuffer, 'shorts_1080p.mp4', 'video/mp4');\n  results.push({\n    json: item.json,\n    binary: {\n      data: newBinary\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "enhance-instant-1080p",
+      "name": "Nâng Cấp 1080p Siêu Nét (FFmpeg)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2020,
         220
       ]
     },
@@ -183,7 +197,7 @@
       "type": "n8n-nodes-base.youTube",
       "typeVersion": 1,
       "position": [
-        2020,
+        2240,
         220
       ],
       "credentials": {
@@ -202,7 +216,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2240,
+        2460,
         220
       ]
     },
@@ -217,7 +231,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2460,
+        2680,
         220
       ],
       "credentials": {
@@ -284,17 +298,6 @@
       "main": [
         [
           {
-            "node": "Tải Binary Video MP4",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Tải Binary Video MP4": {
-      "main": [
-        [
-          {
             "node": "Gemini AI: Sinh Tiêu Đề/Mô Tả",
             "type": "main",
             "index": 0
@@ -314,6 +317,28 @@
       ]
     },
     "Chuẩn Hóa Tiêu Đề": {
+      "main": [
+        [
+          {
+            "node": "Tải Binary Video MP4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tải Binary Video MP4": {
+      "main": [
+        [
+          {
+            "node": "Nâng Cấp 1080p Siêu Nét (FFmpeg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nâng Cấp 1080p Siêu Nét (FFmpeg)": {
       "main": [
         [
           {

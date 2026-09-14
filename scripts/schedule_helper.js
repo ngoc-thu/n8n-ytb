@@ -1,9 +1,16 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const { execFile } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const POSTED_FILE = process.env.POSTED_FILE_PATH || path.join(ROOT_DIR, 'posted_videos.xlsx');
+
+function getFfmpegBinary() {
+  const localBin = path.join(ROOT_DIR, 'bin', 'ffmpeg');
+  if (fs.existsSync(localBin)) return localBin;
+  return 'ffmpeg';
+}
 
 function getMasterFilePath() {
   const envPath = process.env.VIDEOS_FILE_PATH;
@@ -190,29 +197,42 @@ function getNextBatch(batchSize = 6) {
     const urlKey = vUrl ? String(vUrl).trim() : null;
     if (!posted.ids.has(idKey) && (!urlKey || !posted.ids.has(urlKey))) {
       const pubAt = row['I'] || row['J'] || '';
+      const likes = parseInt(row['E'] || '0', 10) || 0;
+      const views = parseInt(row['F'] || '0', 10) || 0;
+      const comments = parseInt(row['G'] || '0', 10) || 0;
+      const shares = parseInt(row['H'] || '0', 10) || 0;
+      // Điểm Viral: Lượt tim x 3 + Lượt xem + Bình luận x 5 + Chia sẻ x 10
+      const viralScore = (likes * 3) + views + (comments * 5) + (shares * 10);
+
       unpostedCandidates.push({
         video_id: idKey,
         original_url: vUrl,
         raw_title: row['D'] || row['C'] || '',
         account: row['B'] || '',
-        likes: row['E'] || '0',
-        views: row['F'] || '0',
+        likes: String(likes),
+        views: String(views),
+        comments: String(comments),
+        shares: String(shares),
+        viral_score: viralScore,
         published_at: pubAt,
         rowIndex: i
       });
     }
   }
 
-  // Sắp xếp ưu tiên video cũ nhất trước
+  // Sắp xếp ưu tiên video có điểm tương tác (Views & Likes) cao nhất lên đầu!
   unpostedCandidates.sort((a, b) => {
-    if (a.published_at && b.published_at) {
-      const timeA = new Date(a.published_at).getTime();
-      const timeB = new Date(b.published_at).getTime();
-      if (!isNaN(timeA) && !isNaN(timeB) && timeA !== timeB) {
-        return timeA - timeB; // Cũ nhất trước
-      }
+    if (b.viral_score !== a.viral_score) {
+      return b.viral_score - a.viral_score; // Điểm tương tác cao nhất trước
     }
-    return b.rowIndex - a.rowIndex; // Cuối bảng tính là video cũ hơn
+    const vB = parseInt(b.views || '0', 10) || 0;
+    const vA = parseInt(a.views || '0', 10) || 0;
+    if (vB !== vA) {
+      return vB - vA;
+    }
+    const lB = parseInt(b.likes || '0', 10) || 0;
+    const lA = parseInt(a.likes || '0', 10) || 0;
+    return lB - lA;
   });
 
   const unposted = unpostedCandidates.slice(0, batchSize);
@@ -253,17 +273,24 @@ function fetchJson(url) {
 }
 
 async function fetchTikwmWithRetry(videoUrl, maxRetries = 3) {
-  const apiUrl = `https://www.tikwm.com/api/?url=${encodeURIComponent(videoUrl)}`;
+  const apiUrl = `https://www.tikwm.com/api/?hd=1&url=${encodeURIComponent(videoUrl)}`;
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       const res = await fetchJson(apiUrl);
-      if (res.code === 0 && res.data && res.data.play) {
-        return {
-          play_url: res.data.play,
-          duration: res.data.duration,
-          origin_title: res.data.title || '',
-          author_name: res.data.author ? res.data.author.nickname : ''
-        };
+      if (res.code === 0 && res.data) {
+        const bestPlay = res.data.hdplay || res.data.play;
+        if (bestPlay) {
+          return {
+            play_url: bestPlay,
+            hd_url: res.data.hdplay || null,
+            standard_url: res.data.play || null,
+            duration: res.data.duration,
+            origin_title: res.data.title || '',
+            author_name: res.data.author ? res.data.author.nickname : '',
+            hd_size: res.data.hd_size || res.data.size || 0,
+            wm_size: res.data.wm_size || 0
+          };
+        }
       }
       if (attempt < maxRetries) {
         await new Promise(r => setTimeout(r, 1800));
@@ -495,21 +522,21 @@ function isJunkTitle(str) {
 }
 
 const VIRAL_FALLBACK_TITLES = [
-  'Khoảnh khắc triệu view khiến ai cũng ngỡ ngàng',
-  'Xem ngay kẻo tiếc - Cực phẩm xu hướng hôm nay',
-  'Đoạn video đang gây bão mạng xã hội',
-  'Khoảnh khắc siêu cuốn xem đi xem lại không chán',
-  'Cực phẩm Shorts hôm nay bạn nhất định phải xem',
-  'Cái kết bất ngờ khiến bạn không thể rời mắt',
-  'Video triệu view đỉnh chóp trên mạng xã hội',
-  'Cực phẩm visual khiến tim bạn tan chảy'
+  'This viral moment will blow your mind',
+  'Wait for it... You won\'t believe this',
+  'The internet cannot stop talking about this',
+  'This satisfying moment is pure perfection',
+  'You have to see this to believe it',
+  'The unexpected ending will shock you',
+  'This viral clip is taking over the internet',
+  'Most incredible moment caught on camera'
 ];
 
 function getViralFallbackTitle(idx = 0) {
   return VIRAL_FALLBACK_TITLES[idx % VIRAL_FALLBACK_TITLES.length];
 }
 
-function sanitizeTitle(rawTitle, fallbackTitle = 'Video Shorts cực hay') {
+function sanitizeTitle(rawTitle, fallbackTitle = 'Viral Shorts Moment') {
   if (!rawTitle || typeof rawTitle !== 'string') {
     return `${fallbackTitle} #Shorts`;
   }
@@ -534,14 +561,83 @@ function sanitizeTitle(rawTitle, fallbackTitle = 'Video Shorts cực hay') {
 
 function getFallbackDescription(title, idx = 0) {
   const ctas = [
-    '👉 Đừng quên bấm Like và Đăng ký kênh để đón xem thêm nhiều video hấp dẫn mỗi ngày nhé!',
-    '👉 Bấm Đăng ký kênh và bật chuông thông báo để không bỏ lỡ những video cực hot tiếp theo nha!',
-    '👉 Thấy hay hãy nhấn Like & Đăng ký kênh để ủng hộ mình ra thêm nhiều video triệu view nữa nhé!',
-    '👉 Đăng ký kênh ngay hôm nay để cùng khám phá thêm nhiều khoảnh khắc đỉnh cao nhé!'
+    '👉 Don\'t forget to Like and Subscribe for more amazing videos every day!',
+    '👉 Subscribe and turn on notifications so you never miss the hottest moments!',
+    '👉 Enjoyed this? Hit Like & Subscribe to support the channel for more viral clips!',
+    '👉 Subscribe now to discover more incredible moments every day!'
   ];
   const cta = ctas[idx % ctas.length];
-  const cleanTitle = (title || 'Video Shorts cực hay').replace(/#Shorts/gi, '').trim();
-  return `${cleanTitle} - Video ngắn giải trí cực cuốn!\n\n${cta}\n\n#Shorts #xuhuong #trend #viral #fyp`;
+  const cleanTitle = (title || 'Viral Shorts Video').replace(/#Shorts/gi, '').trim();
+  return `${cleanTitle} - Amazing entertainment short!\n\n${cta}\n\n#Shorts #viral #trending #fyp #foryou`;
+}
+
+function runFfmpeg(args) {
+  const ffmpegBin = getFfmpegBinary();
+  return new Promise((resolve, reject) => {
+    execFile(ffmpegBin, args, { maxBuffer: 1024 * 1024 * 100 }, (error, stdout, stderr) => {
+      if (error) {
+        return reject(new Error(`FFmpeg error: ${error.message}\n${stderr}`));
+      }
+      resolve({ stdout, stderr });
+    });
+  });
+}
+
+/**
+ * Nâng cấp video lên chuẩn 1080x1920 (9:16) siêu nét bằng FFmpeg
+ * - Scale Lanczos 1080x1920
+ * - Bộ lọc Unsharp (làm nét chi tiết cạnh, tóc, chữ)
+ * - Re-encode H.264 High Profile, CRF 18 (visually lossless), yuv420p
+ * - Audio AAC 192kbps
+ */
+async function enhanceVideoBuffer(inputBuffer) {
+  if (!inputBuffer || inputBuffer.length === 0) {
+    throw new Error('inputBuffer is empty');
+  }
+
+  const tmpDir = fs.existsSync('/tmp') ? '/tmp' : path.join(ROOT_DIR, 'temp');
+  if (!fs.existsSync(tmpDir)) {
+    fs.mkdirSync(tmpDir, { recursive: true });
+  }
+
+  const id = Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+  const inPath = path.join(tmpDir, `shorts_in_${id}.mp4`);
+  const outPath = path.join(tmpDir, `shorts_out_${id}.mp4`);
+
+  try {
+    fs.writeFileSync(inPath, inputBuffer);
+
+    // Filter: scale Lanczos đưa về 1080:1920, pad căn giữa nếu lệch tỉ lệ, unsharp làm nét viền
+    const vf = 'scale=1080:1920:flags=lanczos:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,unsharp=5:5:0.8:3:3:0.4';
+
+    const args = [
+      '-y',
+      '-i', inPath,
+      '-vf', vf,
+      '-c:v', 'libx264',
+      '-preset', 'fast',
+      '-profile:v', 'high',
+      '-level', '4.2',
+      '-crf', '18',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-ar', '44100',
+      outPath
+    ];
+
+    await runFfmpeg(args);
+
+    if (!fs.existsSync(outPath) || fs.statSync(outPath).size === 0) {
+      throw new Error('Enhanced video file is empty or missing');
+    }
+
+    const outBuf = fs.readFileSync(outPath);
+    return outBuf;
+  } finally {
+    try { if (fs.existsSync(inPath)) fs.unlinkSync(inPath); } catch (e) {}
+    try { if (fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch (e) {}
+  }
 }
 
 // Export module for direct use in n8n Code node
@@ -553,7 +649,10 @@ module.exports = {
   VIRAL_FALLBACK_TITLES,
   getViralFallbackTitle,
   sanitizeTitle,
-  getFallbackDescription
+  getFallbackDescription,
+  enhanceVideoBuffer,
+  runFfmpeg,
+  getFfmpegBinary
 };
 
 // CLI handler
