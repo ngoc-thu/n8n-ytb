@@ -136,8 +136,9 @@ function calculateSlots(lastScheduledDate, count = 6) {
   const vnNow = new Date(nowUtc.getTime() + (7 * 60 + nowUtc.getTimezoneOffset()) * 60000);
 
   let startDate = new Date(vnNow);
+  let lastVn = null;
   if (lastScheduledDate) {
-    const lastVn = new Date(lastScheduledDate.getTime() + (7 * 60 + lastScheduledDate.getTimezoneOffset()) * 60000);
+    lastVn = new Date(lastScheduledDate.getTime() + (7 * 60 + lastScheduledDate.getTimezoneOffset()) * 60000);
     if (lastVn > startDate) {
       startDate = new Date(lastVn);
     }
@@ -153,6 +154,11 @@ function calculateSlots(lastScheduledDate, count = 6) {
 
       // Slot must be in future (with 15 min buffer from right now)
       if (slotDt.getTime() <= vnNow.getTime() + 15 * 60 * 1000) {
+        continue;
+      }
+
+      // Slot must be strictly after last scheduled slot
+      if (lastVn && slotDt.getTime() <= lastVn.getTime()) {
         continue;
       }
 
@@ -305,6 +311,12 @@ async function fetchTikwmWithRetry(videoUrl, maxRetries = 3) {
 }
 
 async function getNextBatchWithVideos(batchSize = 3) {
+  if (process.env.BATCH_SIZE) {
+    const envSize = parseInt(process.env.BATCH_SIZE, 10);
+    if (!isNaN(envSize) && envSize > 0) {
+      batchSize = envSize;
+    }
+  }
   const batch = getNextBatch(batchSize);
   const itemsWithVideos = [];
   for (let i = 0; i < batch.items.length; i++) {

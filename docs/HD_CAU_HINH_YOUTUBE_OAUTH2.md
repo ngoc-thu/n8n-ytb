@@ -43,15 +43,26 @@
 2. Bấm **+ Create Credentials** (ở trên đầu) -> Chọn **OAuth client ID**.
 3. Chọn Application type: **Web application**.
 4. Đặt tên: `n8n Web Client`.
-5. Tại mục **Authorized redirect URIs** (URI chuyển hướng được phép), bấm **+ Add URI** và nhập:
+5. Tại mục **Authorized redirect URIs** (URI chuyển hướng được phép), bấm **+ Add URI** và nhập cả 2 đường dẫn (để hỗ trợ cả port 5678 và 5680):
    ```text
    http://localhost:5678/rest/oauth2-credential/callback
+   http://localhost:5680/rest/oauth2-credential/callback
    ```
 6. Bấm **Create**.
 7. Một cửa sổ hiện ra chứa:
    - **Client ID** (dạng `xxxx...apps.googleusercontent.com`)
    - **Client Secret** (dạng `GOCSPX-xxxx...`)
    *(Hãy sao chép 2 giá trị này lại để dùng ở Bước 5).*
+
+---
+
+## Bước 4.1: Chuyển Sang Production (RẤT QUAN TRỌNG ĐỂ TOKEN KHÔNG BỊ HẾT HẠN SAU 7 NGÀY)
+> [!WARNING]
+> Mặc định Google Cloud để ứng dụng ở chế độ **Testing**. Trong chế độ này, **Refresh Token sẽ tự động hết hạn và bị thu hồi sau đúng 7 ngày**, khiến n8n báo lỗi `The credential "YouTube account" needs to be reconnected`.
+> Để token có hiệu lực **vĩnh viễn**:
+> 1. Vào lại mục **OAuth consent screen**.
+> 2. Tại mục **Publishing status**, bấm nút **PUBLISH APP** -> Bấm **Confirm**.
+> 3. Trạng thái chuyển thành **In production**. Khi này token của bạn sẽ không bao giờ bị hết hạn sau 7 ngày nữa (không cần nộp hồ sơ kiểm duyệt Google Verification nếu chỉ dùng cho kênh của mình).
 
 ---
 

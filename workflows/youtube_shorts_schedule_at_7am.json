@@ -36,7 +36,24 @@
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nlet isManual = false;\ntry {\n  isManual = $('Bấm Chạy Thử Ngay (Manual Test)').isExecuted;\n} catch (e) {}\n\nconst batchCount = isManual ? 3 : 6;\nconst output = await helper.getNextBatchWithVideos(batchCount);\n\nif (!output.items || output.items.length === 0) {\n  throw new Error('Đã hết video chưa đăng trong file videos.xlsx!');\n}\n\nreturn output.items.map((item, idx) => {\n  const isJunk = helper.isJunkTitle(item.origin_title);\n  const promptTitle = isJunk ? 'Video ngắn giải trí, xu hướng thịnh hành cực cuốn' : item.origin_title;\n  return {\n    json: {\n      ...item,\n      origin_title: promptTitle,\n      raw_origin_title: item.origin_title,\n      total_posted_so_far: output.total_posted_so_far\n    }\n  };\n});"
+        "httpMethod": "POST",
+        "path": "run-schedule",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-trigger-run",
+      "name": "Kích Hoạt Qua Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        480
+      ],
+      "webhookId": "run-schedule"
+    },
+    {
+      "parameters": {
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nlet isManual = false;\ntry {\n  isManual = $('Bấm Chạy Thử Ngay (Manual Test)').isExecuted;\n} catch (e) {}\n\nlet batchCount = isManual ? 3 : 5;\ntry {\n  const webhookInput = $('Kích Hoạt Qua Webhook').first()?.json;\n  const qCount = webhookInput?.query?.count || webhookInput?.body?.count;\n  if (qCount) batchCount = parseInt(qCount, 10);\n} catch (e) {}\n\nconst output = await helper.getNextBatchWithVideos(batchCount);\n\nif (!output.items || output.items.length === 0) {\n  throw new Error('Đã hết video chưa đăng trong file videos.xlsx!');\n}\n\nreturn output.items.map((item, idx) => {\n  const isJunk = helper.isJunkTitle(item.origin_title);\n  const promptTitle = isJunk ? 'Video ngắn giải trí, xu hướng thịnh hành cực cuốn' : item.origin_title;\n  return {\n    json: {\n      ...item,\n      origin_title: promptTitle,\n      raw_origin_title: item.origin_title,\n      total_posted_so_far: output.total_posted_so_far\n    }\n  };\n});"
       },
       "id": "get-batch-videos",
       "name": "Lấy 3 Video & MP4 Không Logo (TikWM)",
@@ -209,6 +226,17 @@
         ]
       ]
     },
+    "Kích Hoạt Qua Webhook": {
+      "main": [
+        [
+          {
+            "node": "Lấy 3 Video & MP4 Không Logo (TikWM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Lấy 3 Video & MP4 Không Logo (TikWM)": {
       "main": [
         [
@@ -288,6 +316,7 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "ytb-shorts-error-handler"
   }
 }

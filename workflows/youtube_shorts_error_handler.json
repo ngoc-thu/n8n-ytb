@@ -1,0 +1,55 @@
+{
+  "id": "ytb-shorts-error-handler",
+  "name": "Hệ Thống Báo Lỗi Tự Động (Telegram Alert)",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID || '5556841083' }}",
+        "text": "=🚨 CẢNH BÁO LỖI HỆ THỐNG AUTOMATION!\n\n📌 Quy trình: {{ $json.workflow.name }}\n🆔 Mã lượt chạy (Execution): #{{ $json.execution.id }}\n❌ Chi tiết lỗi: {{ $json.execution.error.message || 'Đã có lỗi xảy ra trong quá trình thực thi.' }}\n⏰ Thời gian: {{ $now.setZone('Asia/Ho_Chi_Minh').toFormat('dd/MM/yyyy HH:mm:ss') }}\n\n🔧 Vui lòng kiểm tra lại hệ thống hoặc kết nối tài khoản tại: http://localhost:5680/execution/{{ $json.execution.id }}",
+        "additionalFields": {}
+      },
+      "id": "telegram-alert-error",
+      "name": "Gửi Cảnh Báo Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        460,
+        240
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-credential",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Gửi Cảnh Báo Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
