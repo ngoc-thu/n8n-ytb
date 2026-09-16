@@ -261,6 +261,7 @@ function getNextBatch(batchSize = 6) {
 }
 
 const https = require('https');
+const http = require('http');
 
 function fetchJson(url) {
   return new Promise((resolve, reject) => {
@@ -276,6 +277,78 @@ function fetchJson(url) {
       });
     }).on('error', reject);
   });
+}
+
+function postJson(urlStr, data) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlStr);
+    const client = parsed.protocol === 'https:' ? https : http;
+    const body = JSON.stringify(data);
+    const req = client.request(parsed, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body)
+      },
+      timeout: 60000
+    }, (res) => {
+      let resData = '';
+      res.on('data', chunk => resData += chunk);
+      res.on('end', () => {
+        try {
+          resolve(JSON.parse(resData));
+        } catch (e) {
+          reject(new Error(`Invalid JSON: ${resData}`));
+        }
+      });
+    });
+    req.on('error', reject);
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error('Request timeout'));
+    });
+    req.write(body);
+    req.end();
+  });
+}
+
+async function fetchFacebookVideo(videoUrl) {
+  const endpoints = [
+    'http://host.docker.internal:8000/api/extract-video',
+    'http://172.21.0.1:8000/api/extract-video',
+    'http://localhost:8000/api/extract-video'
+  ];
+
+  let lastError = null;
+  for (const ep of endpoints) {
+    try {
+      const res = await postJson(ep, { url: videoUrl });
+      if (res && res.success && res.play_url) {
+        return {
+          play_url: res.play_url,
+          video_id: res.video_id || String(Date.now()),
+          duration: res.duration || 0,
+          origin_title: res.title || '',
+          author_name: res.author || '',
+          platform: 'facebook'
+        };
+      }
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw new Error(`Không thể trích xuất video Facebook: ${lastError ? lastError.message : 'Unknown error'}`);
+}
+
+async function getTelegramFileDownloadUrl(fileId, botToken) {
+  const token = botToken || process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error('Missing TELEGRAM_BOT_TOKEN');
+  const fileInfoUrl = `https://api.telegram.org/bot${token}/getFile?file_id=${fileId}`;
+  const res = await fetchJson(fileInfoUrl);
+  if (!res.ok || !res.result || !res.result.file_path) {
+    throw new Error(`Không lấy được đường dẫn file từ Telegram: ${JSON.stringify(res)}`);
+  }
+  return `https://api.telegram.org/file/bot${token}/${res.result.file_path}`;
 }
 
 async function fetchTikwmWithRetry(videoUrl, maxRetries = 3) {
@@ -664,7 +737,12 @@ module.exports = {
   getFallbackDescription,
   enhanceVideoBuffer,
   runFfmpeg,
-  getFfmpegBinary
+  getFfmpegBinary,
+  fetchJson,
+  postJson,
+  fetchTikwmWithRetry,
+  fetchFacebookVideo,
+  getTelegramFileDownloadUrl
 };
 
 // CLI handler

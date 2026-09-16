@@ -1,8 +1,26 @@
 {
   "id": "ytb-shorts-telegram-instant",
-  "name": "YouTube Shorts - Đăng Tức Thì Qua Telegram (Link / Video)",
+  "name": "YouTube Shorts - Đăng Tức Thì Qua Telegram (Link FB/TikTok / Video)",
   "active": true,
   "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "telegram-instant",
+        "responseMode": "onReceived",
+        "responseData": "OK",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Tiếp Nhận Video",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        180
+      ],
+      "webhookId": "telegram-instant"
+    },
     {
       "parameters": {
         "updates": [
@@ -16,8 +34,9 @@
       "typeVersion": 1.1,
       "position": [
         220,
-        300
+        380
       ],
+      "disabled": true,
       "credentials": {
         "telegramApi": {
           "id": "telegram-credential",
@@ -27,26 +46,38 @@
     },
     {
       "parameters": {
-        "jsCode": "const msg = $json.message || {};\nconst text = msg.text || msg.caption || '';\nconst chatId = msg.chat ? msg.chat.id : null;\n\n// Kiểm tra nếu là link TikTok\nconst tiktokRegex = /https?:\\/\\/(?:www\\.|vt\\.|vm\\.)?tiktok\\.com\\/[^\\s]+/i;\nconst tiktokMatch = text.match(tiktokRegex);\n\n// Kiểm tra nếu có video đính kèm\nconst hasVideo = !!msg.video;\nconst fileId = hasVideo ? msg.video.file_id : null;\n\nif (!tiktokMatch && !hasVideo) {\n  return {\n    json: {\n      valid: false,\n      chat_id: chatId,\n      reply_msg: '⚠️ Vui lòng gửi một link video TikTok hoặc đính kèm một file video MP4 để đăng lên Shorts!'\n    }\n  };\n}\n\nreturn {\n  json: {\n    valid: true,\n    chat_id: chatId,\n    is_tiktok: !!tiktokMatch,\n    tiktok_url: tiktokMatch ? tiktokMatch[0] : null,\n    has_video: hasVideo,\n    file_id: fileId,\n    caption: text.replace(tiktokRegex, '').trim()\n  }\n};"
+        "jsCode": "const raw = $json.body || $json;\nconst msg = raw.message || raw;\nconst text = (msg.text || msg.caption || raw.url || raw.caption || '').trim();\nconst envChatId = $env.TELEGRAM_CHAT_ID;\nconst chatId = msg.chat ? msg.chat.id : (raw.chat_id || envChatId || null);\n\n// Kiểm tra nếu là link TikTok\nconst tiktokRegex = /https?:\\/\\/(?:www\\.|vt\\.|vm\\.)?tiktok\\.com\\/[^\\s]+/i;\nconst tiktokMatch = text.match(tiktokRegex) || (raw.platform === 'tiktok' && raw.url ? [raw.url] : null);\n\n// Kiểm tra nếu là link Facebook\nconst fbRegex = /https?:\\/\\/(?:www\\.|m\\.|web\\.)?(?:facebook\\.com|fb\\.watch)\\/[^\\s]+/i;\nconst fbMatch = text.match(fbRegex) || (raw.platform === 'facebook' && raw.url ? [raw.url] : null);\n\n// Kiểm tra nếu có video đính kèm\nconst hasVideo = !!msg.video || !!raw.has_video || (!!msg.document && (msg.document.mime_type || '').startsWith('video/'));\nconst fileId = raw.file_id || (msg.video ? msg.video.file_id : (msg.document ? msg.document.file_id : null));\n\nif (!tiktokMatch && !fbMatch && !hasVideo) {\n  return {\n    json: {\n      valid: false,\n      chat_id: chatId,\n      reply_msg: '⚠️ Vui lòng gửi một link video TikTok, Facebook (Reels/Watch) hoặc đính kèm một file video MP4 để đăng lên Shorts!'\n    }\n  };\n}\n\nconst platform = tiktokMatch ? 'tiktok' : (fbMatch ? 'facebook' : 'telegram');\nconst videoUrl = tiktokMatch ? tiktokMatch[0] : (fbMatch ? fbMatch[0] : null);\nconst cleanCaption = text.replace(tiktokRegex, '').replace(fbRegex, '').trim();\n\nreturn {\n  json: {\n    valid: true,\n    chat_id: chatId,\n    platform: platform,\n    video_url: videoUrl,\n    has_video: hasVideo,\n    file_id: fileId,\n    caption: cleanCaption\n  }\n};"
       },
       "id": "parse-telegram-input",
-      "name": "Phân Tích Tin Nhắn Telegram",
+      "name": "Phân Tích Tin Nhắn / Webhook",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         460,
-        300
+        280
       ]
     },
     {
       "parameters": {
         "conditions": {
-          "boolean": [
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
             {
-              "value1": "={{ $json.valid }}",
-              "value2": true
+              "id": "check-valid-cond",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
             }
-          ]
+          ],
+          "combinator": "and"
         }
       },
       "id": "check-valid-input",
@@ -55,55 +86,38 @@
       "typeVersion": 2,
       "position": [
         680,
-        300
+        280
       ]
     },
     {
       "parameters": {
-        "chatId": "={{ $json.chat_id }}",
-        "text": "={{ $json.reply_msg }}",
-        "additionalFields": {}
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: String($json.chat_id || $env.TELEGRAM_CHAT_ID), text: $json.reply_msg } }}",
+        "options": {}
       },
       "id": "send-invalid-reply",
       "name": "Nhắc Nhở Định Dạng",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        920,
-        460
-      ],
-      "credentials": {
-        "telegramApi": {
-          "id": "telegram-credential",
-          "name": "Telegram account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "url": "=https://www.tikwm.com/api/?hd=1&url={{ encodeURIComponent($json.tiktok_url) }}",
-        "options": {}
-      },
-      "id": "fetch-tikwm-instant",
-      "name": "Lấy MP4 Không Logo (TikWM)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         920,
-        220
+        460
       ]
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nlet helper;\ntry {\n  helper = require(path.resolve('scripts/schedule_helper.js'));\n} catch (e) {}\n\nconst tikwm = $json;\nconst prev = $('Phân Tích Tin Nhắn Telegram').item.json;\n\nif (tikwm.code !== 0 || !tikwm.data || (!tikwm.data.play && !tikwm.data.hdplay)) {\n  throw new Error(`Không thể lấy video TikTok: ${tikwm.msg || 'Link không hợp lệ'}`);\n}\n\nconst bestPlayUrl = tikwm.data.hdplay || tikwm.data.play;\nconst rawTitle = prev.caption || tikwm.data.title || '';\nlet promptTitle = rawTitle;\nif (!rawTitle || (helper && helper.isJunkTitle(rawTitle))) {\n  promptTitle = 'Video ngắn giải trí, xu hướng thịnh hành cực cuốn';\n}\n\nreturn {\n  json: {\n    ...prev,\n    video_id: String(tikwm.data.id || Date.now()),\n    play_url: bestPlayUrl,\n    duration: tikwm.data.duration,\n    origin_title: promptTitle,\n    raw_origin_title: rawTitle,\n    author_name: tikwm.data.author ? tikwm.data.author.nickname : ''\n  }\n};"
+        "jsCode": "const path = require('path');\nlet helper;\ntry {\n  helper = require(path.resolve('scripts/schedule_helper.js'));\n} catch (e) {}\n\nconst item = $json;\nconst botToken = $env.TELEGRAM_BOT_TOKEN;\nlet videoInfo = null;\n\nif (item.platform === 'tiktok' && item.video_url) {\n  const tikwm = await helper.fetchTikwmWithRetry(item.video_url);\n  if (!tikwm || !tikwm.play_url) {\n    throw new Error(`Không thể lấy video TikTok không logo: ${item.video_url}`);\n  }\n  videoInfo = {\n    video_id: String(Date.now()),\n    play_url: tikwm.play_url,\n    duration: tikwm.duration || 0,\n    origin_title: item.caption || tikwm.origin_title || 'Viral TikTok Shorts Moment',\n    raw_origin_title: tikwm.origin_title || item.caption || '',\n    author_name: tikwm.author_name || ''\n  };\n} else if (item.platform === 'facebook' && item.video_url) {\n  const fb = await helper.fetchFacebookVideo(item.video_url);\n  if (!fb || !fb.play_url) {\n    throw new Error(`Không thể trích xuất video Facebook: ${item.video_url}`);\n  }\n  videoInfo = {\n    video_id: fb.video_id || String(Date.now()),\n    play_url: fb.play_url,\n    duration: fb.duration || 0,\n    origin_title: item.caption || fb.origin_title || 'Viral Facebook Shorts Moment',\n    raw_origin_title: fb.origin_title || item.caption || '',\n    author_name: fb.author_name || ''\n  };\n} else if (item.platform === 'telegram' && item.file_id) {\n  const downloadUrl = await helper.getTelegramFileDownloadUrl(item.file_id, botToken);\n  videoInfo = {\n    video_id: String(item.file_id || Date.now()).slice(-10),\n    play_url: downloadUrl,\n    duration: item.duration || 15,\n    origin_title: item.caption || 'Awesome Shorts Video',\n    raw_origin_title: item.caption || '',\n    author_name: 'Telegram'\n  };\n}\n\nif (!videoInfo) {\n  throw new Error(`Không thể xác định thông tin video từ nguồn: ${item.platform}`);\n}\n\nlet promptTitle = videoInfo.origin_title;\nif (!promptTitle || (helper && helper.isJunkTitle(promptTitle))) {\n  promptTitle = 'Video ngắn giải trí, xu hướng thịnh hành cực cuốn';\n}\n\n// Làm sạch ký tự xuống dòng và nháy kép để an toàn tuyệt đối khi gửi sang Gemini\nconst safePrompt = String(promptTitle).replace(/[\\r\\n\\t]+/g, ' ').replace(/\"/g, \"'\").replace(/\\\\/g, '/').slice(0, 200).trim();\n\nreturn {\n  json: {\n    ...item,\n    ...videoInfo,\n    prompt_title: safePrompt\n  }\n};"
       },
-      "id": "extract-tikwm-instant",
-      "name": "Trích Xuất Thông Tin Video",
+      "id": "extract-video-info",
+      "name": "Trích Xuất Video (TikTok / FB / Tele)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1140,
-        220
+        940,
+        200
       ]
     },
     {
@@ -121,7 +135,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"You are an expert viral YouTube Shorts creator and strategist. Craft a highly engaging, viral English title, description, and tags for the following short video:\\n\\nVideo Information:\\n- Original caption/title: {{ $('Trích Xuất Thông Tin Video').item.json.origin_title }}\\n- Duration: {{ $('Trích Xuất Thông Tin Video').item.json.duration }}s\\n\\nStrict Requirements:\\n1. 'title': Click-worthy, intriguing, high-converting viral hook under 80 characters, strictly in English, and always ending with #Shorts.\\n2. 'description': Engaging 2-3 sentence English description introducing the video hook + Call to action (Like and Subscribe) + 5 viral hashtags (#Shorts #viral #trending #fyp #foryou). Do NOT mention the original author name or source channel.\\n3. 'tags': Array of 6-8 relevant English keywords.\\n4. Even if the original caption is in Vietnamese or another language, ALL outputs ('title', 'description', 'tags') MUST BE IN ENGLISH.\\n\\nReturn ONLY valid JSON format: {\\\"title\\\": \\\"...\\\", \\\"description\\\": \\\"...\\\", \\\"tags\\\": [\\\"...\\\"]}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
+        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"You are an expert viral YouTube Shorts creator and strategist. Craft a highly engaging, viral English title, description, and tags for the following short video:\\n\\nVideo Information:\\n- Original caption/title: {{ $('Trích Xuất Video (TikTok / FB / Tele)').item.json.prompt_title }}\\n- Duration: {{ $('Trích Xuất Video (TikTok / FB / Tele)').item.json.duration }}s\\n\\nStrict Requirements:\\n1. 'title': Click-worthy, intriguing, high-converting viral hook under 80 characters, strictly in English, and always ending with #Shorts.\\n2. 'description': Engaging 2-3 sentence English description introducing the video hook + Call to action (Like and Subscribe) + 5 viral hashtags (#Shorts #viral #trending #fyp #foryou). Do NOT mention the original author name or source channel.\\n3. 'tags': Array of 6-8 relevant English keywords.\\n4. Even if the original caption is in Vietnamese or another language, ALL outputs ('title', 'description', 'tags') MUST BE IN ENGLISH.\\n\\nReturn ONLY valid JSON format: {\\\"title\\\": \\\"...\\\", \\\"description\\\": \\\"...\\\", \\\"tags\\\": [\\\"...\\\"]}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
         "options": {
           "response": {
             "response": {
@@ -135,27 +149,28 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1360,
-        220
+        1180,
+        200
       ]
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nlet helper;\ntry {\n  helper = require(path.resolve('scripts/schedule_helper.js'));\n} catch (e) {}\n\nfunction isJunk(str) {\n  if (helper && helper.isJunkTitle) return helper.isJunkTitle(str);\n  if (!str || typeof str !== 'string') return true;\n  let clean = str.replace(/#\\S+/g, '').replace(/@\\S+/g, '').trim();\n  const letters = clean.replace(/[^a-zA-Z0-9\\u00C0-\\u024F\\u1EA0-\\u1EF9]/g, '');\n  if (letters.length < 4) return true;\n  return false;\n}\n\nfunction cleanTitle(raw, fallback = 'This viral moment will blow your mind') {\n  if (helper && helper.sanitizeTitle) return helper.sanitizeTitle(raw, fallback);\n  if (!raw || typeof raw !== 'string') return `${fallback} #Shorts`;\n  let t = raw.replace(/#\\S+/g, '').trim();\n  t = t.replace(/^[\\s.,:;\\-_\"'~…!@#$%^&*()+=/\\\\|<>?`]+/, '').replace(/[\\s.,:;\\-_\"'~…!@#$%^&*()+=/\\\\|<>?`]+$/, '').trim();\n  if (isJunk(t)) t = fallback;\n  if (!t.includes('#Shorts') && !t.includes('#shorts')) t = `${t} #Shorts`;\n  return t;\n}\n\nconst geminiRes = $json;\nconst meta = $('Trích Xuất Thông Tin Video').item.json;\nlet title = '';\nlet description = '';\nlet tags = ['shorts', 'viral', 'trending', 'fyp'];\n\ntry {\n  if (geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n    const text = geminiRes.candidates[0].content.parts[0].text;\n    const parsed = JSON.parse(text);\n    if (parsed.title && !isJunk(parsed.title)) title = parsed.title.trim();\n    if (parsed.description && parsed.description.trim().length > 15) description = parsed.description.trim();\n    if (parsed.tags && Array.isArray(parsed.tags)) tags = parsed.tags;\n  }\n} catch (e) {}\n\ntitle = cleanTitle(title || meta.raw_origin_title || meta.origin_title);\n\nif (!description || isJunk(description) || description.trim().length < 15) {\n  const cleanTitleStr = (title || 'Viral Shorts Video').replace(/#Shorts/gi, '').trim();\n  description = `${cleanTitleStr} - Amazing entertainment short!\\n\\n👉 Don't forget to Like and Subscribe for more incredible videos every day!\\n\\n#Shorts #viral #trending #fyp #foryou`;\n}\n\nreturn {\n  json: {\n    ...meta,\n    ai_title: title,\n    ai_description: description,\n    ai_tags: tags.join(',')\n  }\n};"
+        "jsCode": "const path = require('path');\nlet helper;\ntry {\n  helper = require(path.resolve('scripts/schedule_helper.js'));\n} catch (e) {}\n\nfunction isJunk(str) {\n  if (helper && helper.isJunkTitle) return helper.isJunkTitle(str);\n  if (!str || typeof str !== 'string') return true;\n  let clean = str.replace(/#\\S+/g, '').replace(/@\\S+/g, '').trim();\n  const letters = clean.replace(/[^a-zA-Z0-9\\u00C0-\\u024F\\u1EA0-\\u1EF9]/g, '');\n  if (letters.length < 4) return true;\n  return false;\n}\n\nfunction cleanTitle(raw, fallback = 'This viral moment will blow your mind') {\n  if (helper && helper.sanitizeTitle) return helper.sanitizeTitle(raw, fallback);\n  if (!raw || typeof raw !== 'string') return `${fallback} #Shorts`;\n  let t = raw.replace(/#\\S+/g, '').trim();\n  t = t.replace(/^[\\s.,:;\\-_\"'~…!@#$%^&*()+=/\\\\|<>?`]+/, '').replace(/[\\s.,:;\\-_\"'~…!@#$%^&*()+=/\\\\|<>?`]+$/, '').trim();\n  if (isJunk(t)) t = fallback;\n  if (!t.includes('#Shorts') && !t.includes('#shorts')) t = `${t} #Shorts`;\n  return t;\n}\n\nconst geminiRes = $json;\nconst meta = $('Trích Xuất Video (TikTok / FB / Tele)').item.json;\nlet title = '';\nlet description = '';\nlet tags = ['shorts', 'viral', 'trending', 'fyp'];\n\ntry {\n  if (geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n    const text = geminiRes.candidates[0].content.parts[0].text;\n    const parsed = JSON.parse(text);\n    if (parsed.title && !isJunk(parsed.title)) title = parsed.title.trim();\n    if (parsed.description && parsed.description.trim().length > 15) description = parsed.description.trim();\n    if (parsed.tags && Array.isArray(parsed.tags)) tags = parsed.tags;\n  }\n} catch (e) {}\n\ntitle = cleanTitle(title || meta.raw_origin_title || meta.origin_title);\n\nif (!description || isJunk(description) || description.trim().length < 15) {\n  const cleanTitleStr = (title || 'Viral Shorts Video').replace(/#Shorts/gi, '').trim();\n  description = `${cleanTitleStr} - Amazing entertainment short!\\n\\n👉 Don't forget to Like and Subscribe for more incredible videos every day!\\n\\n#Shorts #viral #trending #fyp #foryou`;\n}\n\nreturn {\n  json: {\n    ...meta,\n    ai_title: title,\n    ai_description: description,\n    ai_tags: tags.join(',')\n  }\n};"
       },
       "id": "prepare-upload-meta",
       "name": "Chuẩn Hóa Tiêu Đề",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1580,
-        220
+        1400,
+        200
       ]
     },
     {
       "parameters": {
         "url": "={{ $json.play_url }}",
         "responseFormat": "file",
+        "outputPropertyName": "data",
         "options": {}
       },
       "id": "download-instant-mp4",
@@ -163,33 +178,34 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1800,
-        220
+        1620,
+        200
       ]
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst results = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  if (!item.binary || !item.binary.data) {\n    results.push(item);\n    continue;\n  }\n  const inputBuffer = await this.helpers.getBinaryDataBuffer(i, 'data');\n  const enhancedBuffer = await helper.enhanceVideoBuffer(inputBuffer);\n  const newBinary = await this.helpers.prepareBinaryData(enhancedBuffer, 'shorts_1080p.mp4', 'video/mp4');\n  results.push({\n    json: item.json,\n    binary: {\n      data: newBinary\n    }\n  });\n}\n\nreturn results;"
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst meta = $('Chuẩn Hóa Tiêu Đề').item.json;\nconst results = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  if (!item.binary || !item.binary.data) {\n    results.push({ json: meta });\n    continue;\n  }\n  const inputBuffer = await this.helpers.getBinaryDataBuffer(i, 'data');\n  const enhancedBuffer = await helper.enhanceVideoBuffer(inputBuffer);\n  const newBinary = await this.helpers.prepareBinaryData(enhancedBuffer, 'shorts_1080p.mp4', 'video/mp4');\n  results.push({\n    json: meta,\n    binary: {\n      data: newBinary\n    }\n  });\n}\n\nreturn results;"
       },
       "id": "enhance-instant-1080p",
       "name": "Nâng Cấp 1080p Siêu Nét (FFmpeg)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2020,
-        220
+        1840,
+        200
       ]
     },
     {
       "parameters": {
+        "resource": "video",
         "operation": "upload",
-        "title": "={{ $json.ai_title }}",
-        "binaryPropertyName": "data",
+        "title": "={{ $('Chuẩn Hóa Tiêu Đề').item.json.ai_title }}",
+        "binaryProperty": "data",
+        "categoryId": "22",
         "options": {
-          "categoryId": "22",
-          "description": "={{ $json.ai_description }}",
           "privacyStatus": "public",
-          "tags": "={{ $json.ai_tags }}"
+          "description": "={{ $('Chuẩn Hóa Tiêu Đề').item.json.ai_description }}",
+          "tags": "={{ $('Chuẩn Hóa Tiêu Đề').item.json.ai_tags }}"
         }
       },
       "id": "upload-public-shorts",
@@ -197,9 +213,10 @@
       "type": "n8n-nodes-base.youTube",
       "typeVersion": 1,
       "position": [
-        2240,
-        220
+        2060,
+        200
       ],
+      "continueOnFail": true,
       "credentials": {
         "youTubeOAuth2Api": {
           "id": "youtube-credential",
@@ -209,52 +226,60 @@
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\nconst meta = $('Chuẩn Hóa Tiêu Đề').item.json;\nconst yt = $json;\n\nconst record = {\n  video_id: meta.video_id,\n  original_url: meta.tiktok_url || '',\n  title: meta.ai_title,\n  youtube_url: 'https://youtube.com/shorts/' + yt.id,\n  youtube_id: yt.id,\n  scheduled_publish_at: new Date().toISOString(),\n  trigger_type: 'Telegram Instant'\n};\n\nhelper.appendPosted(record);\n\nreturn {\n  json: {\n    ...yt,\n    posted_record: record\n  }\n};"
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\nconst meta = $('Chuẩn Hóa Tiêu Đề').item.json;\nconst ytRes = $input.first() ? ($input.first().json || {}) : {};\nconst youtubeId = ytRes.uploadId || ytRes.id || '';\nconst youtubeUrl = youtubeId ? `https://youtube.com/shorts/${youtubeId}` : '';\n\nconst record = {\n  video_id: meta.video_id,\n  original_url: meta.video_url || meta.tiktok_url || '',\n  title: meta.ai_title,\n  youtube_url: youtubeUrl,\n  youtube_id: youtubeId,\n  scheduled_publish_at: new Date().toISOString(),\n  trigger_type: 'Telegram Instant (' + (meta.platform || 'General').toUpperCase() + ')'\n};\n\nif (youtubeId) {\n  helper.appendPosted(record);\n}\n\nconst ytError = ytRes.error ? (ytRes.error.message || JSON.stringify(ytRes.error)) : '';\nconst telegramText = youtubeId\n  ? `🎉 ĐÃ ĐĂNG YOUTUBE SHORTS THÀNH CÔNG!\n\n📌 Tiêu đề: ${meta.ai_title}\n🔗 Xem ngay tại: ${youtubeUrl}\n📱 Nguồn: ${(meta.platform || 'video').toUpperCase()}\n\n✅ Đã lưu vào nhật ký posted_videos.xlsx!`\n  : `⚠️ Đã tải và nâng cấp video nét 1080p, nhưng YouTube gặp lỗi khi đăng: ${ytError || 'Cần kết nối lại YouTube OAuth2 trong n8n'}.\n\n📌 Tiêu đề đã tạo: ${meta.ai_title}`;\n\nreturn {\n  json: {\n    ...meta,\n    ...ytRes,\n    youtube_id: youtubeId,\n    youtube_url: youtubeUrl,\n    telegram_text: telegramText,\n    posted_record: record\n  }\n};"
       },
       "id": "record-to-posted-excel",
       "name": "Ghi Nhật Ký posted_videos.xlsx",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2460,
-        220
+        2280,
+        200
       ]
     },
     {
       "parameters": {
-        "chatId": "={{ $('Chuẩn Hóa Tiêu Đề').item.json.chat_id }}",
-        "text": "=🎉 ĐÃ ĐĂNG YOUTUBE SHORTS THÀNH CÔNG!\n\n📌 Tiêu đề: {{ $('Chuẩn Hóa Tiêu Đề').item.json.ai_title }}\n🔗 Xem ngay tại: https://youtube.com/shorts/{{ $('Đăng Công Khai Lên Shorts (Public)').item.json.id }}\n\n✅ Đã lưu vào nhật ký posted_videos.xlsx!",
-        "additionalFields": {}
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: String($json.chat_id || $env.TELEGRAM_CHAT_ID), text: $json.telegram_text } }}",
+        "options": {}
       },
       "id": "reply-telegram-success",
       "name": "Gửi Link Cho Admin Trên Telegram",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
-        2680,
-        220
-      ],
-      "credentials": {
-        "telegramApi": {
-          "id": "telegram-credential",
-          "name": "Telegram account"
-        }
-      }
+        2500,
+        200
+      ]
     }
   ],
   "connections": {
-    "Nhận Tin Nhắn Telegram": {
+    "Webhook Tiếp Nhận Video": {
       "main": [
         [
           {
-            "node": "Phân Tích Tin Nhắn Telegram",
+            "node": "Phân Tích Tin Nhắn / Webhook",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Phân Tích Tin Nhắn Telegram": {
+    "Nhận Tin Nhắn Telegram": {
+      "main": [
+        [
+          {
+            "node": "Phân Tích Tin Nhắn / Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Phân Tích Tin Nhắn / Webhook": {
       "main": [
         [
           {
@@ -269,7 +294,7 @@
       "main": [
         [
           {
-            "node": "Lấy MP4 Không Logo (TikWM)",
+            "node": "Trích Xuất Video (TikTok / FB / Tele)",
             "type": "main",
             "index": 0
           }
@@ -283,18 +308,7 @@
         ]
       ]
     },
-    "Lấy MP4 Không Logo (TikWM)": {
-      "main": [
-        [
-          {
-            "node": "Trích Xuất Thông Tin Video",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Trích Xuất Thông Tin Video": {
+    "Trích Xuất Video (TikTok / FB / Tele)": {
       "main": [
         [
           {
