@@ -324,11 +324,18 @@ async function fetchFacebookVideo(videoUrl) {
     try {
       const res = await postJson(ep, { url: videoUrl });
       if (res && res.success && res.play_url) {
+        let cleanOrigin = (res.title || '').trim();
+        cleanOrigin = cleanOrigin.replace(/^[\d.,]+[KkMmBb]?\s*(?:views?|reactions?|likes?|shares?)\s*[·•|]?\s*[\d.,]*[KkMmBb]?\s*(?:views?|reactions?|likes?|shares?)?\s*\|?/i, '').trim();
+        if (res.author) {
+          const escapedAuthor = String(res.author).replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+          cleanOrigin = cleanOrigin.replace(new RegExp(`\\|\\s*${escapedAuthor}\\s*$`, 'i'), '').trim();
+        }
+        cleanOrigin = cleanOrigin.replace(/^[|\s.,:;\-_]+|[|\s.,:;\-_]+$/g, '').trim();
         return {
           play_url: res.play_url,
           video_id: res.video_id || String(Date.now()),
           duration: res.duration || 0,
-          origin_title: res.title || '',
+          origin_title: cleanOrigin || 'Viral Facebook Shorts Moment',
           author_name: res.author || '',
           platform: 'facebook'
         };
@@ -593,10 +600,23 @@ function writeXlsxFast(filePath, headers, rows) {
   fs.writeFileSync(filePath, finalZip);
 }
 
-// Detection of meaningless / junk captions (e.g. ".,.", ".,.,", "...", emojis, "aaaaa", "hahahaha")
+// Detection of meaningless / junk captions (e.g. ".,.", ".,.,", "...", emojis, "aaaaa", "hahahaha", social metrics, or CJK characters for an English channel)
 function isJunkTitle(str) {
   if (!str || typeof str !== 'string') return true;
+
+  // 1. Phải loại trừ nếu chứa chữ tiếng Trung/Nhật/Hàn (CJK) vì kênh Shorts hướng tới tiếng Anh/toàn cầu
+  if (/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/.test(str)) return true;
+
+  // 2. Loại bỏ hashtag, tag user, link web
   let clean = str.replace(/#\S+/g, '').replace(/@\S+/g, '').replace(/https?:\/\/\S+/g, '').trim();
+
+  // 3. Loại bỏ các chỉ số tương tác mạng xã hội Facebook / TikTok (ví dụ "44 reactions", "2.3K views · 296 reactions")
+  clean = clean.replace(/(?:^|\s)[\d.,]+[KkMmBb]?\s*(?:views?|reactions?|likes?|shares?|lượt xem|lượt thích|bình luận)\b[·•|]?/gi, ' ').trim();
+  clean = clean.replace(/^[|\s.,:;\-_"'~…!@#$%^&*()+=/\\<>?`]+|[|\s.,:;\-_"'~…!@#$%^&*()+=/\\<>?`]+$/g, '').trim();
+
+  // Nếu sau khi lọc metrics không còn gì
+  if (!clean || clean.length < 3) return true;
+
   const lettersOnly = clean.replace(/[^a-zA-Z0-9\u00C0-\u024F\u1EA0-\u1EF9]/g, '');
   if (lettersOnly.length < 4) return true;
   if (/^(.)\1+$/i.test(lettersOnly)) return true;
@@ -625,13 +645,25 @@ function sanitizeTitle(rawTitle, fallbackTitle = 'Viral Shorts Moment') {
   if (!rawTitle || typeof rawTitle !== 'string') {
     return `${fallbackTitle} #Shorts`;
   }
+
+  // 1. Nếu dính chữ tiếng Trung/Nhật/Hàn -> Dùng thẳng fallbackTitle
+  if (/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/.test(rawTitle)) {
+    return `${fallbackTitle} #Shorts`;
+  }
+
   let title = rawTitle.replace(/#\S+/g, '').replace(/https?:\/\/\S+/g, '').trim();
-  // Strip leading & trailing dots, commas, symbols, punctuation
+
+  // 2. Loại bỏ các chỉ số tương tác mạng xã hội Facebook / TikTok
+  title = title.replace(/(?:^|\s)[\d.,]+[KkMmBb]?\s*(?:views?|reactions?|likes?|shares?|lượt xem|lượt thích|bình luận)\b[·•|]?/gi, ' ').trim();
+
+  // 3. Strip leading & trailing dots, commas, symbols, punctuation, pipes
   title = title.replace(/^[\s.,:;\-_"'~…!@#$%^&*()+=/\\|<>?`]+/, '')
                .replace(/[\s.,:;\-_"'~…!@#$%^&*()+=/\\|<>?`]+$/, '')
                .trim();
-  // Collapse consecutive punctuations like ... or .,.
-  title = title.replace(/[.,:;\-_~]{2,}/g, ' ').replace(/\s+/g, ' ').trim();
+
+  // 4. Collapse consecutive punctuations like ... or .,. or | |
+  title = title.replace(/[.,:;\-_~|]{2,}/g, ' ').replace(/\s+/g, ' ').trim();
+
   if (isJunkTitle(title)) {
     title = fallbackTitle;
   }
@@ -652,7 +684,13 @@ function getFallbackDescription(title, idx = 0) {
     '👉 Subscribe now to discover more incredible moments every day!'
   ];
   const cta = ctas[idx % ctas.length];
-  const cleanTitle = (title || 'Viral Shorts Video').replace(/#Shorts/gi, '').trim();
+  let cleanTitle = (title || 'Viral Shorts Video').replace(/#Shorts/gi, '').trim();
+
+  // Đảm bảo mô tả không bao giờ dính tiếng Trung/CJK hoặc chỉ số tương tác
+  if (/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/.test(cleanTitle) || isJunkTitle(cleanTitle)) {
+    cleanTitle = getViralFallbackTitle(idx);
+  }
+
   return `${cleanTitle} - Amazing entertainment short!\n\n${cta}\n\n#Shorts #viral #trending #fyp #foryou`;
 }
 

@@ -88,6 +88,10 @@
           }
         }
       },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "continueOnFail": true,
       "id": "gemini-ai-generator",
       "name": "Gemini AI: Phân Tích & Sinh Tiêu Đề/Mô Tả",
       "type": "n8n-nodes-base.httpRequest",
@@ -99,7 +103,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst tikwmItems = $('Lấy 3 Video & MP4 Không Logo (TikWM)').all();\n\nreturn items.map((item, idx) => {\n  const geminiRes = item.json;\n  const meta = tikwmItems[idx]?.json || {};\n  let title = '';\n  let description = '';\n  let tags = ['shorts', 'viral', 'trending', 'fyp'];\n\n  try {\n    if (geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n      const text = geminiRes.candidates[0].content.parts[0].text;\n      const parsed = JSON.parse(text);\n      if (parsed.title && !helper.isJunkTitle(parsed.title)) {\n        title = parsed.title.trim();\n      }\n      if (parsed.description && parsed.description.trim().length > 15) {\n        description = parsed.description.trim();\n      }\n      if (parsed.tags && Array.isArray(parsed.tags)) {\n        tags = parsed.tags;\n      }\n    }\n  } catch (e) {}\n\n  const fallbackBase = helper.getViralFallbackTitle(idx);\n  title = helper.sanitizeTitle(title || meta.raw_origin_title || meta.origin_title, fallbackBase);\n\n  if (!description || helper.isJunkTitle(description)) {\n    description = helper.getFallbackDescription(title, idx);\n  }\n\n  return {\n    json: {\n      ...meta,\n      ai_title: title,\n      ai_description: description,\n      ai_tags: tags.join(',')\n    }\n  };\n});"
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst tikwmItems = $('Lấy 3 Video & MP4 Không Logo (TikWM)').all();\n\nreturn items.map((item, idx) => {\n  const geminiRes = item.json;\n  const meta = tikwmItems[idx]?.json || {};\n  let title = '';\n  let description = '';\n  let tags = ['shorts', 'viral', 'trending', 'fyp'];\n\n  try {\n    if (geminiRes && geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n      const text = geminiRes.candidates[0].content.parts[0].text;\n      const parsed = JSON.parse(text);\n      if (parsed.title && !helper.isJunkTitle(parsed.title)) {\n        title = parsed.title.trim();\n      }\n      if (parsed.description && parsed.description.trim().length > 15) {\n        description = parsed.description.trim();\n      }\n      if (parsed.tags && Array.isArray(parsed.tags)) {\n        tags = parsed.tags;\n      }\n    }\n  } catch (e) {}\n\n  const fallbackBase = helper.getViralFallbackTitle(idx);\n  const rawCand = title || meta.origin_title || meta.raw_origin_title || '';\n  title = helper.sanitizeTitle(rawCand, fallbackBase);\n\n  if (!description || helper.isJunkTitle(description) || description.trim().length < 15) {\n    description = helper.getFallbackDescription(title, idx);\n  }\n\n  return {\n    json: {\n      ...meta,\n      ai_title: title,\n      ai_description: description,\n      ai_tags: tags.join(',')\n    }\n  };\n});"
       },
       "id": "parse-ai-output-fallback",
       "name": "Chuẩn Hóa Tiêu Đề & SEO",
