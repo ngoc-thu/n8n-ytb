@@ -1,6 +1,6 @@
 {
   "id": "ytb-shorts-schedule-7am",
-  "name": "YouTube Shorts - Lên lịch 7h Sáng (5 Khung Giờ/Ngày: 7h-11h30-15h-19h-21h30)",
+  "name": "YouTube Shorts - Lên lịch 7h Sáng (Quy Trình Cách Nhau 20 Phút)",
   "active": true,
   "nodes": [
     {
@@ -53,10 +53,10 @@
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nlet isManual = false;\ntry {\n  isManual = $('Bấm Chạy Thử Ngay (Manual Test)').isExecuted;\n} catch (e) {}\n\nlet batchCount = isManual ? 3 : 5;\ntry {\n  const webhookInput = $('Kích Hoạt Qua Webhook').first()?.json;\n  const qCount = webhookInput?.query?.count || webhookInput?.body?.count;\n  if (qCount) batchCount = parseInt(qCount, 10);\n} catch (e) {}\n\nconst output = await helper.getNextBatchWithVideos(batchCount);\n\nif (!output.items || output.items.length === 0) {\n  throw new Error('Đã hết video chưa đăng trong file videos.xlsx!');\n}\n\nreturn output.items.map((item, idx) => {\n  const isJunk = helper.isJunkTitle(item.origin_title);\n  const promptTitle = isJunk ? 'Video ngắn giải trí, xu hướng thịnh hành cực cuốn' : item.origin_title;\n  return {\n    json: {\n      ...item,\n      origin_title: promptTitle,\n      raw_origin_title: item.origin_title,\n      total_posted_so_far: output.total_posted_so_far\n    }\n  };\n});"
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nlet isManual = false;\ntry {\n  isManual = $('Bấm Chạy Thử Ngay (Manual Test)').isExecuted;\n} catch (e) {}\n\nlet batchCount = isManual ? 3 : 5;\ntry {\n  const webhookInput = $('Kích Hoạt Qua Webhook').first()?.json;\n  const qCount = webhookInput?.query?.count || webhookInput?.body?.count;\n  if (qCount) batchCount = parseInt(qCount, 10);\n} catch (e) {}\n\nconst output = await helper.getNextBatchWithVideos(batchCount);\n\nif (!output.items || output.items.length === 0) {\n  throw new Error('Đã hết video chưa đăng trong file videos.xlsx!');\n}\n\nconst total = output.items.length;\nreturn output.items.map((item, idx) => {\n  const isJunk = helper.isJunkTitle(item.origin_title) || helper.isNonEnglish(item.origin_title);\n  const promptTitle = isJunk ? 'Viral entertaining short video trend' : item.origin_title;\n  return {\n    json: {\n      ...item,\n      batch_index: idx + 1,\n      batch_total: total,\n      is_last_item: idx === total - 1,\n      origin_title: promptTitle,\n      raw_origin_title: item.origin_title,\n      total_posted_so_far: output.total_posted_so_far\n    }\n  };\n});"
       },
       "id": "get-batch-videos",
-      "name": "Lấy 3 Video & MP4 Không Logo (TikWM)",
+      "name": "Lấy 5 Video & Lịch Phát Hành (TikWM)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -66,51 +66,28 @@
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "key",
-              "value": "={{ $env.GEMINI_API_KEY || 'YOUR_GEMINI_API_KEY' }}"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"You are an expert viral YouTube Shorts creator and strategist. Craft a highly engaging, viral English title, description, and tags for the following short video:\\n\\nVideo Information:\\n- Original caption/title: {{ $json.origin_title }}\\n- Duration: {{ $json.duration }} seconds\\n\\nStrict Requirements:\\n1. 'title': Click-worthy, intriguing, high-converting viral hook under 80 characters, strictly in English, and always ending with #Shorts.\\n2. 'description': Engaging 2-3 sentence English description introducing the video hook + Call to action (Like and Subscribe) + 5 viral hashtags (#Shorts #viral #trending #fyp #foryou). Do NOT mention the original author name or source channel.\\n3. 'tags': Array of 6-8 relevant English keywords.\\n4. Even if the original caption is in Vietnamese or another language, ALL outputs ('title', 'description', 'tags') MUST BE IN ENGLISH.\\n\\nReturn ONLY valid JSON format: {\\\"title\\\": \\\"...\\\", \\\"description\\\": \\\"...\\\", \\\"tags\\\": [\\\"...\\\"]}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
-        "options": {
-          "response": {
-            "response": {
-              "neverError": true
-            }
-          }
-        }
+        "batchSize": 1,
+        "options": {}
       },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "continueOnFail": true,
-      "id": "gemini-ai-generator",
-      "name": "Gemini AI: Phân Tích & Sinh Tiêu Đề/Mô Tả",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "id": "loop-over-items",
+      "name": "Loop Từng Video (Mỗi Bài Cách 20p)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
       "position": [
-        700,
+        680,
         220
       ]
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst tikwmItems = $('Lấy 3 Video & MP4 Không Logo (TikWM)').all();\n\nreturn items.map((item, idx) => {\n  const geminiRes = item.json;\n  const meta = tikwmItems[idx]?.json || {};\n  let title = '';\n  let description = '';\n  let tags = ['shorts', 'viral', 'trending', 'fyp'];\n\n  try {\n    if (geminiRes && geminiRes.candidates && geminiRes.candidates[0] && geminiRes.candidates[0].content) {\n      const text = geminiRes.candidates[0].content.parts[0].text;\n      const parsed = JSON.parse(text);\n      if (parsed.title && !helper.isJunkTitle(parsed.title)) {\n        title = parsed.title.trim();\n      }\n      if (parsed.description && parsed.description.trim().length > 15) {\n        description = parsed.description.trim();\n      }\n      if (parsed.tags && Array.isArray(parsed.tags)) {\n        tags = parsed.tags;\n      }\n    }\n  } catch (e) {}\n\n  const fallbackBase = helper.getViralFallbackTitle(idx);\n  const rawCand = title || meta.origin_title || meta.raw_origin_title || '';\n  title = helper.sanitizeTitle(rawCand, fallbackBase);\n\n  if (!description || helper.isJunkTitle(description) || description.trim().length < 15) {\n    description = helper.getFallbackDescription(title, idx);\n  }\n\n  return {\n    json: {\n      ...meta,\n      ai_title: title,\n      ai_description: description,\n      ai_tags: tags.join(',')\n    }\n  };\n});"
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst item = $input.first().json;\nconst apiKey = $env.GEMINI_API_KEY;\n\n// Gọi Gemini AI đa tầng (2.5-flash -> 3.5-flash-lite) đảm bảo strict English\nconst ai = await helper.generateGeminiMetadata(item.origin_title, item.duration, apiKey);\n\nconst fallbackBase = helper.getViralFallbackTitle(item.batch_index - 1);\nconst rawCand = ai.title || '';\nconst title = helper.sanitizeTitle(rawCand, fallbackBase);\n\nlet description = ai.description;\nif (!description || helper.isJunkTitle(description) || helper.isNonEnglish(description) || description.trim().length < 15) {\n  description = helper.getFallbackDescription(title, item.batch_index - 1);\n}\n\nconst tags = (ai.tags && ai.tags.length > 0) ? ai.tags : ['shorts', 'viral', 'trending', 'fyp'];\n\nreturn {\n  json: {\n    ...item,\n    ai_title: title,\n    ai_description: description,\n    ai_tags: tags.join(',')\n  }\n};"
       },
-      "id": "parse-ai-output-fallback",
-      "name": "Chuẩn Hóa Tiêu Đề & SEO",
+      "id": "gemini-ai-generator",
+      "name": "Gemini AI: Sinh Tiêu Đề & SEO Tiếng Anh",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        940,
+        900,
         220
       ]
     },
@@ -126,20 +103,20 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1180,
+        1120,
         220
       ]
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst items = $input.all();\nconst results = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  if (!item.binary || !item.binary.data) {\n    results.push(item);\n    continue;\n  }\n  const inputBuffer = await this.helpers.getBinaryDataBuffer(i, 'data');\n  const enhancedBuffer = await helper.enhanceVideoBuffer(inputBuffer);\n  const newBinary = await this.helpers.prepareBinaryData(enhancedBuffer, 'shorts_1080p.mp4', 'video/mp4');\n  results.push({\n    json: item.json,\n    binary: {\n      data: newBinary\n    }\n  });\n}\n\nreturn results;"
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst item = $input.first();\nif (!item.binary || !item.binary.data) {\n  return item;\n}\nconst inputBuffer = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst enhancedBuffer = await helper.enhanceVideoBuffer(inputBuffer);\nconst newBinary = await this.helpers.prepareBinaryData(enhancedBuffer, 'shorts_1080p.mp4', 'video/mp4');\n\nreturn {\n  json: item.json,\n  binary: {\n    data: newBinary\n  }\n};"
       },
       "id": "enhance-video-1080p",
       "name": "Nâng Cấp 1080p Siêu Nét (FFmpeg)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1400,
+        1340,
         220
       ]
     },
@@ -147,14 +124,14 @@
       "parameters": {
         "resource": "video",
         "operation": "upload",
-        "title": "={{ $('Chuẩn Hóa Tiêu Đề & SEO').item.json.ai_title }}",
+        "title": "={{ $json.ai_title }}",
         "binaryProperty": "data",
         "categoryId": "22",
         "options": {
           "privacyStatus": "private",
-          "publishAt": "={{ $('Chuẩn Hóa Tiêu Đề & SEO').item.json.scheduled_publish_at }}",
-          "description": "={{ $('Chuẩn Hóa Tiêu Đề & SEO').item.json.ai_description }}",
-          "tags": "={{ $('Chuẩn Hóa Tiêu Đề & SEO').item.json.ai_tags }}"
+          "publishAt": "={{ $json.scheduled_publish_at }}",
+          "description": "={{ $json.ai_description }}",
+          "tags": "={{ $json.ai_tags }}"
         }
       },
       "id": "youtube-scheduled-upload",
@@ -162,7 +139,7 @@
       "type": "n8n-nodes-base.youTube",
       "typeVersion": 1,
       "position": [
-        1620,
+        1560,
         220
       ],
       "credentials": {
@@ -174,14 +151,14 @@
     },
     {
       "parameters": {
-        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst ytItems = $input.all();\nconst metaList = $('Chuẩn Hóa Tiêu Đề & SEO').all();\n\nconst results = [];\n\nfor (let i = 0; i < ytItems.length; i++) {\n  const ytRes = ytItems[i].json || {};\n  const meta = metaList[i]?.json || {};\n  const youtubeId = ytRes.uploadId || ytRes.id || '';\n  const youtubeUrl = youtubeId ? `https://youtube.com/shorts/${youtubeId}` : 'Đã lên lịch trên YouTube Studio';\n\n  const record = {\n    video_id: meta.video_id || '',\n    original_url: meta.original_url || '',\n    title: meta.ai_title || '',\n    youtube_url: youtubeUrl,\n    youtube_id: youtubeId,\n    scheduled_publish_at: meta.scheduled_publish_at || '',\n    trigger_type: 'Schedule 7h'\n  };\n\n  helper.appendPosted(record);\n\n  const message = `🎬 ĐÃ LÊN LỊCH SHORTS THÀNH CÔNG!\n📌 Tiêu đề: ${meta.ai_title || 'Video Shorts'}\n⏰ Thời gian phát hành: ${meta.scheduled_formatted || meta.scheduled_publish_at}\n🔗 Link Shorts: ${youtubeUrl}\n📱 Video gốc: ${meta.original_url || ''}`;\n\n  results.push({\n    json: {\n      ...meta,\n      youtube_id: youtubeId,\n      youtube_url: youtubeUrl,\n      telegram_message: message\n    }\n  });\n}\n\nreturn results;"
+        "jsCode": "const path = require('path');\nconst helper = require(path.resolve('scripts/schedule_helper.js'));\n\nconst ytRes = $input.first().json || {};\nconst meta = ytRes;\nconst youtubeId = ytRes.uploadId || ytRes.id || '';\nconst youtubeUrl = youtubeId ? `https://youtube.com/shorts/${youtubeId}` : 'Đã lên lịch trên YouTube Studio';\n\nconst record = {\n  video_id: meta.video_id || '',\n  original_url: meta.original_url || '',\n  title: meta.ai_title || '',\n  youtube_url: youtubeUrl,\n  youtube_id: youtubeId,\n  scheduled_publish_at: meta.scheduled_publish_at || '',\n  trigger_type: 'Schedule 7h'\n};\n\nhelper.appendPosted(record);\n\nconst message = `🎬 ĐÃ LÊN LỊCH SHORTS THÀNH CÔNG! (${meta.batch_index || 1}/${meta.batch_total || 5})\\n📌 Tiêu đề: ${meta.ai_title || 'Video Shorts'}\\n⏰ Thời gian phát hành: ${meta.scheduled_formatted || meta.scheduled_publish_at}\\n🔗 Link Shorts: ${youtubeUrl}\\n📱 Video gốc: ${meta.original_url || ''}`;\n\nreturn {\n  json: {\n    ...meta,\n    youtube_id: youtubeId,\n    youtube_url: youtubeUrl,\n    telegram_message: message\n  }\n};"
       },
       "id": "append-to-posted-excel",
       "name": "Ghi Nhật Ký Vào posted_videos.xlsx",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1660,
+        1780,
         220
       ]
     },
@@ -196,7 +173,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1900,
+        2000,
         220
       ],
       "credentials": {
@@ -205,6 +182,52 @@
           "name": "Telegram account"
         }
       }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-last-item",
+              "leftValue": "={{ $json.is_last_item }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "check-has-next-video",
+      "name": "Kiểm Tra Còn Bài Tiếp Không?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 20,
+        "unit": "minutes"
+      },
+      "id": "wait-20-minutes",
+      "name": "Chờ 20 Phút Giữa Các Bài Đăng",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2440,
+        140
+      ]
     }
   ],
   "connections": {
@@ -212,7 +235,7 @@
       "main": [
         [
           {
-            "node": "Lấy 3 Video & MP4 Không Logo (TikWM)",
+            "node": "Lấy 5 Video & Lịch Phát Hành (TikWM)",
             "type": "main",
             "index": 0
           }
@@ -223,7 +246,7 @@
       "main": [
         [
           {
-            "node": "Lấy 3 Video & MP4 Không Logo (TikWM)",
+            "node": "Lấy 5 Video & Lịch Phát Hành (TikWM)",
             "type": "main",
             "index": 0
           }
@@ -234,36 +257,36 @@
       "main": [
         [
           {
-            "node": "Lấy 3 Video & MP4 Không Logo (TikWM)",
+            "node": "Lấy 5 Video & Lịch Phát Hành (TikWM)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Lấy 3 Video & MP4 Không Logo (TikWM)": {
+    "Lấy 5 Video & Lịch Phát Hành (TikWM)": {
       "main": [
         [
           {
-            "node": "Gemini AI: Phân Tích & Sinh Tiêu Đề/Mô Tả",
+            "node": "Loop Từng Video (Mỗi Bài Cách 20p)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Gemini AI: Phân Tích & Sinh Tiêu Đề/Mô Tả": {
+    "Loop Từng Video (Mỗi Bài Cách 20p)": {
       "main": [
         [
           {
-            "node": "Chuẩn Hóa Tiêu Đề & SEO",
+            "node": "Gemini AI: Sinh Tiêu Đề & SEO Tiếng Anh",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Chuẩn Hóa Tiêu Đề & SEO": {
+    "Gemini AI: Sinh Tiêu Đề & SEO Tiếng Anh": {
       "main": [
         [
           {
@@ -312,6 +335,46 @@
         [
           {
             "node": "Gửi Báo Cáo Qua Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gửi Báo Cáo Qua Telegram": {
+      "main": [
+        [
+          {
+            "node": "Kiểm Tra Còn Bài Tiếp Không?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kiểm Tra Còn Bài Tiếp Không?": {
+      "main": [
+        [
+          {
+            "node": "Chờ 20 Phút Giữa Các Bài Đăng",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Từng Video (Mỗi Bài Cách 20p)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chờ 20 Phút Giữa Các Bài Đăng": {
+      "main": [
+        [
+          {
+            "node": "Loop Từng Video (Mỗi Bài Cách 20p)",
             "type": "main",
             "index": 0
           }

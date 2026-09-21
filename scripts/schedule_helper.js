@@ -600,7 +600,13 @@ function writeXlsxFast(filePath, headers, rows) {
   fs.writeFileSync(filePath, finalZip);
 }
 
-// Detection of meaningless / junk captions (e.g. ".,.", ".,.,", "...", emojis, "aaaaa", "hahahaha", social metrics, or CJK characters for an English channel)
+// Phát hiện chuỗi có chứa tiếng Việt có dấu, chữ Trung/Nhật/Hàn (CJK), Cyrillic, Ả Rập, Thái,...
+function isNonEnglish(str) {
+  if (!str || typeof str !== 'string') return false;
+  return /[\u00C0-\u024F\u1EA0-\u1EF9\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f]/.test(str);
+}
+
+// Detection of meaningless / junk captions (e.g. ".,.", ".,.,", "...", emojis, "aaaaa", "hahahaha", social metrics, or non-English characters for an English channel)
 function isJunkTitle(str) {
   if (!str || typeof str !== 'string') return true;
 
@@ -646,8 +652,8 @@ function sanitizeTitle(rawTitle, fallbackTitle = 'Viral Shorts Moment') {
     return `${fallbackTitle} #Shorts`;
   }
 
-  // 1. Nếu dính chữ tiếng Trung/Nhật/Hàn -> Dùng thẳng fallbackTitle
-  if (/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/.test(rawTitle)) {
+  // 1. Nếu dính chữ tiếng Việt hoặc CJK/tiếng nước ngoài -> Dùng thẳng fallbackTitle tiếng Anh
+  if (isNonEnglish(rawTitle)) {
     return `${fallbackTitle} #Shorts`;
   }
 
@@ -664,7 +670,7 @@ function sanitizeTitle(rawTitle, fallbackTitle = 'Viral Shorts Moment') {
   // 4. Collapse consecutive punctuations like ... or .,. or | |
   title = title.replace(/[.,:;\-_~|]{2,}/g, ' ').replace(/\s+/g, ' ').trim();
 
-  if (isJunkTitle(title)) {
+  if (isJunkTitle(title) || isNonEnglish(title)) {
     title = fallbackTitle;
   }
   if (title.length > 80) {
@@ -686,12 +692,71 @@ function getFallbackDescription(title, idx = 0) {
   const cta = ctas[idx % ctas.length];
   let cleanTitle = (title || 'Viral Shorts Video').replace(/#Shorts/gi, '').trim();
 
-  // Đảm bảo mô tả không bao giờ dính tiếng Trung/CJK hoặc chỉ số tương tác
-  if (/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/.test(cleanTitle) || isJunkTitle(cleanTitle)) {
+  // Đảm bảo mô tả không bao giờ dính tiếng Việt, tiếng Trung/CJK hoặc chỉ số tương tác
+  if (isNonEnglish(cleanTitle) || isJunkTitle(cleanTitle)) {
     cleanTitle = getViralFallbackTitle(idx);
   }
 
   return `${cleanTitle} - Amazing entertainment short!\n\n${cta}\n\n#Shorts #viral #trending #fyp #foryou`;
+}
+
+async function generateGeminiMetadata(caption, duration = 15, apiKey = process.env.GEMINI_API_KEY) {
+  const defaultRes = {
+    title: '',
+    description: '',
+    tags: ['shorts', 'viral', 'trending', 'fyp']
+  };
+
+  const key = apiKey || process.env.GEMINI_API_KEY;
+  if (!key) return defaultRes;
+
+  const promptTitle = (caption && !isJunkTitle(caption) && !isNonEnglish(caption)) ? caption : (caption || 'Viral entertaining short video trend');
+  const cleanPrompt = String(promptTitle).replace(/[\\"\r\n\t]+/g, ' ').slice(0, 200).trim();
+
+  const promptText = `You are an expert viral YouTube Shorts creator and strategist. Craft a highly engaging, viral English title, description, and tags for the following short video:
+
+Video Information:
+- Original caption/title: ${cleanPrompt}
+- Duration: ${duration || 15} seconds
+
+Strict Requirements:
+1. 'title': Click-worthy, intriguing, high-converting viral hook under 80 characters, strictly in English, and always ending with #Shorts.
+2. 'description': Engaging 2-3 sentence English description introducing the video hook + Call to action (Like and Subscribe) + 5 viral hashtags (#Shorts #viral #trending #fyp #foryou). Do NOT mention the original author name or source channel.
+3. 'tags': Array of 6-8 relevant English keywords.
+4. Even if the original caption is in Vietnamese or another language, ALL outputs ('title', 'description', 'tags') MUST BE IN ENGLISH.
+
+Return ONLY valid JSON format: {"title": "...", "description": "...", "tags": ["..."]}`;
+
+  const payload = {
+    contents: [{
+      parts: [{ text: promptText }]
+    }],
+    generationConfig: {
+      temperature: 0.7,
+      responseMimeType: "application/json"
+    }
+  };
+
+  const models = ['gemini-2.5-flash', 'gemini-3.5-flash-lite'];
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
+      const res = await postJson(url, payload);
+      if (res && res.candidates && res.candidates[0]?.content?.parts?.[0]?.text) {
+        const text = res.candidates[0].content.parts[0].text;
+        const parsed = JSON.parse(text);
+        if (parsed && parsed.title && !isNonEnglish(parsed.title)) {
+          return {
+            title: parsed.title.trim(),
+            description: (parsed.description && parsed.description.trim().length > 15 && !isNonEnglish(parsed.description)) ? parsed.description.trim() : '',
+            tags: (Array.isArray(parsed.tags) && parsed.tags.length > 0) ? parsed.tags : ['shorts', 'viral', 'trending', 'fyp']
+          };
+        }
+      }
+    } catch (e) {}
+  }
+
+  return defaultRes;
 }
 
 function runFfmpeg(args) {
@@ -769,6 +834,8 @@ module.exports = {
   getNextBatchWithVideos,
   appendPosted,
   isJunkTitle,
+  isNonEnglish,
+  generateGeminiMetadata,
   VIRAL_FALLBACK_TITLES,
   getViralFallbackTitle,
   sanitizeTitle,
